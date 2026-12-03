@@ -1,0 +1,335 @@
+package dev.ilgax.crushmobile.api
+
+import dev.ilgax.crushmobile.api.model.AgentInfo
+import dev.ilgax.crushmobile.api.model.AgentMessage
+import dev.ilgax.crushmobile.api.model.Message
+import dev.ilgax.crushmobile.api.model.PermissionGrant
+import dev.ilgax.crushmobile.api.model.PermissionGrantResponse
+import dev.ilgax.crushmobile.api.model.PermissionRequest
+import dev.ilgax.crushmobile.api.model.QuestionAnswer
+import dev.ilgax.crushmobile.api.model.QuestionAnswerResponse
+import dev.ilgax.crushmobile.api.model.QuestionCancel
+import dev.ilgax.crushmobile.api.model.Session
+import dev.ilgax.crushmobile.api.model.VersionInfo
+import dev.ilgax.crushmobile.api.model.Workspace
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.serializer
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * Every REST route [CrushApi] uses. The templates are the apigen routes in
+ * `internal/server/endpoints.go` (v0.104.0); a test checks them against the
+ * server's OpenAPI document.
+ */
+public enum class Route(public val method: String, public val template: String) {
+    HEALTH("GET", "/v1/health"),
+    VERSION("GET", "/v1/version"),
+    DELETE_CLIENT("DELETE", "/v1/clients/{client_id}"),
+    CREATE_WORKSPACE("POST", "/v1/workspaces"),
+    GET_WORKSPACE("GET", "/v1/workspaces/{id}"),
+    DELETE_WORKSPACE("DELETE", "/v1/workspaces/{id}"),
+    SET_CURRENT_SESSION("POST", "/v1/workspaces/{id}/current-session"),
+    EVENTS("GET", "/v1/workspaces/{id}/events"),
+    LIST_SESSIONS("GET", "/v1/workspaces/{id}/sessions"),
+    CREATE_SESSION("POST", "/v1/workspaces/{id}/sessions"),
+    GET_SESSION("GET", "/v1/workspaces/{id}/sessions/{sid}"),
+    DELETE_SESSION("DELETE", "/v1/workspaces/{id}/sessions/{sid}"),
+    LIST_MESSAGES("GET", "/v1/workspaces/{id}/sessions/{sid}/messages"),
+    GET_AGENT("GET", "/v1/workspaces/{id}/agent"),
+    SEND_PROMPT("POST", "/v1/workspaces/{id}/agent"),
+    INIT_AGENT("POST", "/v1/workspaces/{id}/agent/init"),
+    CANCEL_RUN("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/cancel"),
+    GRANT_PERMISSION("POST", "/v1/workspaces/{id}/permissions/grant"),
+    ANSWER_QUESTIONS("POST", "/v1/workspaces/{id}/questions/answer"),
+    CANCEL_QUESTIONS("POST", "/v1/workspaces/{id}/questions/cancel"),
+}
+
+/** Allowed values for [CrushApi.grantPermission]. */
+public object PermissionAction {
+    public const val ALLOW: String = "allow"
+    public const val ALLOW_SESSION: String = "allow_session"
+    public const val DENY: String = "deny"
+}
+
+/**
+ * Suspending REST client for the Crush server API (`/v1`). [client] decides how
+ * bytes reach the server (see the `:core:transport` module); the host in
+ * [baseUrl] is arbitrary.
+ */
+public class CrushApi(
+    client: OkHttpClient,
+    public val baseUrl: HttpUrl = "http://crush".toHttpUrl(),
+    private val json: Json = CrushJson,
+) {
+    // Responses are small and bounded; per-call timeouts keep a wedged tunnel from hanging forever.
+    private val http: OkHttpClient = client.newBuilder()
+        .callTimeout(java.time.Duration.ofSeconds(60))
+        .build()
+
+    // ---- server ---------------------------------------------------------
+
+    public suspend fun version(): VersionInfo = call(Route.VERSION, serializer = VersionInfo.serializer())
+
+    /** Throws [ServerShuttingDownException] (503) once the server committed to shutting down. */
+    public suspend fun health() { call(Route.HEALTH) }
+
+    /** Retires a client and releases everything it holds. Safe to repeat. */
+    public suspend fun deleteClient(clientId: String) {
+        call(Route.DELETE_CLIENT, pathParams = mapOf("client_id" to clientId))
+    }
+
+    // ---- workspaces -----------------------------------------------------
+
+    /**
+     * Opens (or joins) the workspace for [path]. `client_id` and `path` are
+     * required; the other fields only take effect when the workspace is new.
+     */
+    public suspend fun createWorkspace(
+        path: String,
+        clientId: String,
+        permissionMode: String? = null,
+        dataDir: String? = null,
+        env: List<String>? = null,
+        version: String? = null,
+    ): Workspace {
+        val body = buildJsonObject {
+            put("path", path)
+            put("client_id", clientId)
+            permissionMode?.let { put("permission_mode", it) }
+            dataDir?.let { put("data_dir", it) }
+            version?.let { put("version", it) }
+            env?.let { e -> put("env", kotlinx.serialization.json.JsonArray(e.map(::JsonPrimitive))) }
+        }
+        return call(Route.CREATE_WORKSPACE, body = body.toString(), serializer = Workspace.serializer())
+    }
+
+    public suspend fun getWorkspace(id: String): Workspace =
+        call(Route.GET_WORKSPACE, mapOf("id" to id), serializer = Workspace.serializer())
+
+    /** Releases this client's claim on one workspace (the event stream should be closed first). */
+    public suspend fun deleteWorkspace(id: String, clientId: String) {
+        call(Route.DELETE_WORKSPACE, mapOf("id" to id), query = mapOf("client_id" to clientId))
+    }
+
+    /**
+     * Tells the server which session this client views, so permission prompts and
+     * questions are routed here. Needs an open event stream (else 409). Empty clears it.
+     */
+    public suspend fun setCurrentSession(workspaceId: String, clientId: String, sessionId: String) {
+        call(
+            Route.SET_CURRENT_SESSION, mapOf("id" to workspaceId),
+            query = mapOf("client_id" to clientId),
+            body = buildJsonObject { put("session_id", sessionId) }.toString(),
+        )
+    }
+
+    // ---- sessions -------------------------------------------------------
+
+    public suspend fun listSessions(workspaceId: String): List<Session> =
+        call(Route.LIST_SESSIONS, mapOf("id" to workspaceId), serializer = listSer())
+
+    public suspend fun createSession(workspaceId: String, title: String = ""): Session =
+        call(
+            Route.CREATE_SESSION, mapOf("id" to workspaceId),
+            body = buildJsonObject { put("title", title) }.toString(),
+            serializer = Session.serializer(),
+        )
+
+    public suspend fun getSession(workspaceId: String, sessionId: String): Session =
+        call(Route.GET_SESSION, mapOf("id" to workspaceId, "sid" to sessionId), serializer = Session.serializer())
+
+    public suspend fun deleteSession(workspaceId: String, sessionId: String) {
+        call(Route.DELETE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId))
+    }
+
+    public suspend fun listMessages(workspaceId: String, sessionId: String): List<Message> =
+        call(Route.LIST_MESSAGES, mapOf("id" to workspaceId, "sid" to sessionId), serializer = listSer())
+
+    // ---- agent ----------------------------------------------------------
+
+    public suspend fun getAgent(workspaceId: String): AgentInfo =
+        call(Route.GET_AGENT, mapOf("id" to workspaceId), serializer = AgentInfo.serializer())
+
+    /** Sets the agent up after configuring a provider through the API. */
+    public suspend fun initAgent(workspaceId: String) {
+        call(Route.INIT_AGENT, mapOf("id" to workspaceId))
+    }
+
+    /**
+     * Queues a prompt (server answers 202). Follow the run on the event stream and
+     * match `run_complete.run_id` against [runId]; make [runId] unique per prompt.
+     */
+    public suspend fun sendPrompt(
+        workspaceId: String,
+        sessionId: String,
+        runId: String,
+        prompt: String,
+        attachments: List<dev.ilgax.crushmobile.api.model.Attachment> = emptyList(),
+    ) {
+        val msg = AgentMessage(sessionId = sessionId, runId = runId, prompt = prompt, attachments = attachments)
+        call(Route.SEND_PROMPT, mapOf("id" to workspaceId), body = json.encodeToString(AgentMessage.serializer(), msg))
+    }
+
+    public suspend fun cancelRun(workspaceId: String, sessionId: String) {
+        call(Route.CANCEL_RUN, mapOf("id" to workspaceId, "sid" to sessionId))
+    }
+
+    // ---- permissions & questions ---------------------------------------
+
+    /**
+     * Answers a `permission_request`. Pass the **whole** request object received
+     * on the event stream (the server rejects one without its `params`).
+     * @return false when another client resolved it first (not an error).
+     */
+    public suspend fun grantPermission(workspaceId: String, request: PermissionRequest, action: String): Boolean {
+        require(action == PermissionAction.ALLOW || action == PermissionAction.ALLOW_SESSION || action == PermissionAction.DENY) {
+            "unknown permission action: $action"
+        }
+        val body = json.encodeToString(PermissionGrant.serializer(), PermissionGrant(permission = request, action = action))
+        return call(Route.GRANT_PERMISSION, mapOf("id" to workspaceId), body = body, serializer = PermissionGrantResponse.serializer()).resolved
+    }
+
+    /** Answers the pending question batch. @return false when it was already resolved. */
+    public suspend fun answerQuestions(workspaceId: String, answer: QuestionAnswer): Boolean =
+        call(
+            Route.ANSWER_QUESTIONS, mapOf("id" to workspaceId),
+            body = json.encodeToString(QuestionAnswer.serializer(), answer),
+            serializer = QuestionAnswerResponse.serializer(),
+        ).resolved
+
+    /** Dismisses the pending question batch. @return false when it was already resolved. */
+    public suspend fun cancelQuestions(workspaceId: String, batchRequestId: String = ""): Boolean =
+        call(
+            Route.CANCEL_QUESTIONS, mapOf("id" to workspaceId),
+            body = json.encodeToString(QuestionCancel.serializer(), QuestionCancel(batchRequestId)),
+            serializer = QuestionAnswerResponse.serializer(),
+        ).resolved
+
+    // ---- plumbing -------------------------------------------------------
+
+    private inline fun <reified T> listSer(): KSerializer<List<T>> = serializer()
+
+    /** Builds the request URL for [route]; path params become individually encoded segments. */
+    internal fun url(route: Route, pathParams: Map<String, String> = emptyMap(), query: Map<String, String> = emptyMap()): HttpUrl {
+        val b = baseUrl.newBuilder()
+        route.template.trim('/').split('/').forEach { seg ->
+            if (seg.startsWith("{") && seg.endsWith("}")) {
+                val name = seg.substring(1, seg.length - 1)
+                b.addPathSegment(requireNotNull(pathParams[name]) { "missing path param $name for ${route.template}" })
+            } else {
+                b.addPathSegment(seg)
+            }
+        }
+        query.forEach { (k, v) -> b.addQueryParameter(k, v) }
+        return b.build()
+    }
+
+    private suspend fun call(
+        route: Route,
+        pathParams: Map<String, String> = emptyMap(),
+        query: Map<String, String> = emptyMap(),
+        body: String? = null,
+    ) {
+        execute(route, pathParams, query, body)
+    }
+
+    private suspend fun <T> call(
+        route: Route,
+        pathParams: Map<String, String> = emptyMap(),
+        query: Map<String, String> = emptyMap(),
+        body: String? = null,
+        serializer: KSerializer<T>,
+    ): T {
+        val text = execute(route, pathParams, query, body)
+        return try {
+            json.decodeFromString(serializer, text)
+        } catch (e: kotlinx.serialization.SerializationException) {
+            throw IOException("Cannot decode ${route.method} ${route.template} response: ${e.message}", e)
+        }
+    }
+
+    private suspend fun execute(
+        route: Route,
+        pathParams: Map<String, String>,
+        query: Map<String, String>,
+        body: String?,
+    ): String {
+        val requestBody: RequestBody? = when {
+            body != null -> body.toRequestBody(JSON)
+            route.method == "GET" || route.method == "HEAD" -> null
+            else -> ByteArray(0).toRequestBody(null)
+        }
+        val req = Request.Builder().url(url(route, pathParams, query)).method(route.method, requestBody).build()
+        val response = http.newCall(req).await()
+        return withContext(Dispatchers.IO) {
+            response.use { r ->
+                val text = r.body.string()
+                if (r.isSuccessful) text else throw mapError(r.code, text)
+            }
+        }
+    }
+
+    internal fun mapError(status: Int, body: String): CrushApiException {
+        val msg = parseErrorMessage(body)
+        return when (status) {
+            404 -> WorkspaceNotFoundException(msg, body)
+            409 -> ConflictException(msg, body)
+            503 -> ServerShuttingDownException(msg, body)
+            else -> CrushApiException(status, msg, body)
+        }
+    }
+
+    private fun parseErrorMessage(body: String): String {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("{")) {
+            try {
+                val obj = json.parseToJsonElement(trimmed).jsonObject
+                (obj["message"] ?: obj["error"])?.jsonPrimitive?.contentOrNull?.let { return it }
+            } catch (_: Exception) { /* fall through to raw text */ }
+        }
+        return trimmed.ifEmpty { "(empty body)" }
+    }
+
+    internal companion object {
+        val JSON = "application/json".toMediaType()
+    }
+}
+
+internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            if (cont.isActive) cont.resume(response) else response.close()
+        }
+    })
+}
+
+/** Extracts the error message from a Crush JSON error body (also used for SSE failures). */
+internal fun errorFromResponse(api: CrushApi, status: Int, body: String): CrushApiException = api.mapError(status, body)
+

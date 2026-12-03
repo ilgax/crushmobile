@@ -1,0 +1,24 @@
+# Gradle / build outputs
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+*.log
+
+# Local config
+local.properties
+.idea/
+*.iml
+.kotlin/
+
+# Android
+*.apk
+*.aab
+captures/
+
+# Go tool
+tools/protogen/protogen
+
+# Never commit the crush binary or SDK
+/crush
+/bin/
