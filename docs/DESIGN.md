@@ -1,0 +1,475 @@
+# Crush Mobile: Native Android Client Design
+
+Status: **Draft for review** (no code yet)
+Target: Android, Kotlin + Jetpack Compose
+Upstream reference: `charmbracelet/crush` @ `5cec164` (2026-12-03)
+
+---
+
+## 1. Goal
+
+A native Android app for [Crush](https://github.com/charmbracelet/crush) with two ways to run:
+
+| Mode       | Where the agent runs                      | What the phone does                         |
+| ---------- | ----------------------------------------- | ------------------------------------------- |
+| **Local**  | On the phone, in a bundled `crush server` | Renders UI, starts and stops the server     |
+| **Remote** | On a workstation or server you own        | Renders UI over a secure link to that host  |
+
+Both modes use the same UI and the same client code. Only how the app reaches the server changes.
+
+## 2. Key finding: Crush already has a client/server API
+
+Crush ships an experimental **client/server mode** (`internal/server`, `internal/backend`, `internal/proto`, docs in `docs/server/`):
+
+- `crush server --host <addr>` runs the agent, LSPs, MCP servers and the session DB headless.
+- Clients speak **HTTP/1.1 + JSON**, and receive live updates over **Server-Sent Events** at `GET /v1/workspaces/{id}/events`.
+- The server can describe its own API: `GET /v1/docs/openapi.json`.
+- The TUI itself is just one such client (`internal/workspace/client_workspace.go`), and so is `crush run` (`internal/cmd/run.go`).
+- Listens on `unix://` (default), `tcp://` / `http://`, or `npipe://`.
+- Upstream already cross-compiles **`android/arm64`** with `CGO_ENABLED=0` (see `.goreleaser.yml`). SQLite is pure Go (`ncruces/go-sqlite3` wasm / `modernc`), and the shell tool uses `mvdan.cc/sh`, so there is no C toolchain dependency.
+
+**Consequence:** we don't need to fork Crush or write a custom bridge. The Android app is a **Kotlin client for the existing Crush server API**. "Local" means running that same server on the phone.
+
+## 3. Architecture
+
+```
+┌──────────────────────── Android app ────────────────────────┐
+│  UI (Compose)                                               │
+│   ├─ Connections   ├─ Workspaces   ├─ Sessions              │
+│   └─ Chat (stream, tool calls, diffs, permission sheets)    │
+│                      │                                      │
+│  Domain / state (ViewModels, StateFlow)                     │
+│                      │                                      │
+│  CrushClient (Kotlin)  ← generated from openapi.json        │
+│   ├─ REST (OkHttp/Ktor)                                     │
+│   └─ EventStream (SSE, reconnect + refetch)                 │
+│                      │                                      │
+│  Transport (pluggable)                                      │
+│   ├─ LocalTransport ──► unix socket in app files dir        │
+│   └─ RemoteTransport ─► SSH tunnel │ VPN │ TLS proxy        │
+│                                                             │
+│  LocalServerService (foreground service)                    │
+│   └─ exec libcrush.so server --host unix://…                │
+└─────────────────────────────────────────────────────────────┘
+                 │ remote
+                 ▼
+     ┌───────────────────────────┐
+     │ host: crush server        │
+     │   --host unix://… (SSH)   │
+     │   or tcp://127.0.0.1:…    │
+     └───────────────────────────┘
+```
+
+### 3.1 Modules (Gradle)
+
+| Module            | Contents                                                                         |
+| ----------------- | -------------------------------------------------------------------------------- |
+| `:app`            | Activity, navigation, DI wiring                                                  |
+| `:core:api`       | Kotlin models + REST client generated from `openapi.json`, plus the SSE event decoder |
+| `:core:transport` | `Transport` interface, local socket, SSH tunnel, plain HTTP(S)                   |
+| `:core:data`      | Repositories, connection profiles (DataStore), secrets (Android Keystore)        |
+| `:feature:*`      | `connections`, `workspaces`, `sessions`, `chat`, `settings`                      |
+| `:local-runtime`  | Bundled `crush` binary, foreground service, process supervision                  |
+
+### 3.2 Protocol use (from `docs/server/02-api.md`)
+
+Lifecycle the client must implement:
+
+1. Generate one `client_id` (UUID) per app process. Never reuse a retired one.
+2. `POST /v1/workspaces {path, client_id}` → workspace `id`.
+3. Open SSE `GET /v1/workspaces/{id}/events?client_id=…` **within 30 s**.
+4. `POST /v1/workspaces/{id}/current-session` when the user opens a session, so permission prompts and questions are routed to this client.
+5. Send a prompt with `POST /v1/workspaces/{id}/agent {session_id, run_id, prompt, attachments?}`, which returns `202`. Match `run_complete.run_id`.
+6. Cancel with `POST /v1/workspaces/{id}/agent/sessions/{sid}/cancel`.
+7. On exit, call `DELETE /v1/clients/{client_id}`.
+
+Event handling rules that matter for mobile:
+
+- A `message` event carries the **whole** message on every update. Replace it by ID; don't append.
+- **No replay and no keepalives.** After any reconnect, refetch the session list and the open session's messages.
+- `404` on a workspace means it's gone: re-`POST /v1/workspaces` and swap the ID.
+- Detach grace is **10 s** (`CRUSH_SERVER_DETACH_GRACE`). Backgrounding the app on a server that a client auto-started would close the workspace and cancel the run. Mitigations are in §5.
+- Permission grant: post the **entire** request object back with `action: allow | allow_session | deny`.
+- Also handle: `question_batch_request` (yes_no / single / multi / free_text), `pinentry_prompt_request`, `ssh_prompt_request`, `tool_progress`, `file`, `lsp_event`, `mcp_event`.
+
+## 4. Local mode (on-device)
+
+### 4.1 Running the binary
+
+> **Superseded by D10.** Crush runs inside the user's Termux, not bundled in the APK. Kept for reference.
+
+- Build `crush` for `android/arm64` (upstream target). We can't download it at runtime on Play-distributed builds, so we ship it in the APK as `jniLibs/arm64-v8a/libcrush.so`, with `useLegacyPackaging = true` so it is extracted into `nativeLibraryDir`.
+  - Why: since targetSdk 29, Android forbids `exec` of files in app-writable dirs (W^X). `nativeLibraryDir` is the sanctioned executable location.
+- Started by a **foreground service** (`specialUse` / `dataSync` type) so long agent runs survive the app being backgrounded.
+- Command: `libcrush.so server --host unix://$filesDir/crush.sock`, with `HOME`, `XDG_*`, `CRUSH_DATA_DIR` and `TMPDIR` pointed at app-private dirs.
+- The server is started by us ("by hand" in Crush terms), so it **doesn't idle-exit and keeps workspaces open** when SSE drops. That's exactly what mobile needs.
+- The client connects to the unix socket with `LocalSocket` or a custom OkHttp `SocketFactory`. No TCP port is opened, so no other app can reach it.
+
+### 4.2 What works and what doesn't on-device
+
+| Works                                           | Limited / doesn't work without extra setup                   |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| Chat, sessions, SQLite history                  | External commands (`git`, `go`, `npm`, `rg`, …) aren't on Android |
+| Built-in file tools (view/edit/write/glob/grep) | LSPs (need the language toolchain)                           |
+| `mvdan/sh` builtins                             | MCP servers that are local executables                       |
+| HTTP MCP servers, remote LLM providers          | Anything needing root                                        |
+
+Options for a usable toolchain on-device (**decided: A, see D3**):
+
+- **A. Termux integration**: projects live in Termux storage. The agent's shell commands go to Termux through its `RUN_COMMAND` intent, or Crush runs inside Termux and the app connects to its socket. Full Linux userland, but the user has to install Termux.
+- **B. Bundled minimal userland**: ship BusyBox plus a static `git` (e.g. via `libgit2`/`go-git`). Self-contained, but the APK grows and is never complete.
+- **C. Chat/edit only**: no external commands, and the app shows a banner saying so.
+
+### 4.3 Project files on-device
+
+Workspaces need a real filesystem path the Crush process can read. Candidates: the app-private `filesDir/projects/…` (clone or import into it), or a Termux home (with A). Android's SAF `content://` URIs **can't** be used directly by a native process.
+
+### 4.4 Offline
+
+The agent needs an LLM. For it to work with no internet on-device, the provider has to be local. Candidates are an on-device model server (llama.cpp / Ollama under Termux, which Crush supports as an OpenAI-compatible provider) or a LAN host. **Out of scope (D8).**
+
+## 5. Remote mode
+
+The Crush server has **no authentication** ("Anyone who can reach it can do anything you can do", `docs/server/01-index.md` §Security). The phone must **never** talk to a bare `tcp://0.0.0.0` listener. Transport options:
+
+| Option                        | How                                                                                                                                        | Pros                                          | Cons                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | ---------------------------------------------------------------------- |
+| **R1. Built-in SSH tunnel**   | App holds an SSH key (Keystore). It connects to the host and forwards to the server's **unix socket** (`direct-streamlocal@openssh.com`). It can also launch `crush server` over SSH if one isn't running. | Nothing exposed. Works with any SSH box. Uses existing auth. | Needs an SSH library (e.g. `sshj` or `mina-sshd`). Mobile reconnect is our job. |
+| **R2. Private network**       | Tailscale / WireGuard. Server binds `tcp://<tailnet-ip>:port`.                                                                              | Simple client code                            | Network-level auth only. Any device on the tailnet gets full access.   |
+| **R3. Auth reverse proxy**    | Caddy/nginx with TLS + bearer token or mTLS in front of a loopback `tcp://127.0.0.1` server.                                               | Works over the public internet                | Extra server setup. Proxy must not buffer SSE.                         |
+
+Mobile-specific remote concerns:
+
+- **Backgrounding / flaky network.** Run the remote server "by hand" (a systemd user unit or `tmux` + `crush server`) so workspaces survive drops, as in §4.1. An auto-started server would kill the run 10 s after the phone loses signal.
+- **No SSE keepalives.** Mobile NATs drop idle TCP. We detect dead streams by pinging `GET /v1/health` periodically, then reconnect + refetch.
+- **Notifications.** While the app is backgrounded, a foreground service holds the SSE stream and posts notifications for `permission_request`, `question_batch_request` and `run_complete`. No push server is needed.
+
+## 5a. Two remote modes
+
+You want two remote options. Both use SSH to reach the remote machine (D4).
+
+### R-A "Remote Crush": everything lives on the server
+
+```
+Phone app ──SSH tunnel──► server: crush server (unix socket)
+                                  ├─ config, API keys, sessions DB
+                                  └─ tools run here
+```
+
+- The app opens an SSH connection and forwards to the server's Crush socket (`direct-streamlocal`). It streams exactly like local mode: same API, same UI.
+- Configs, provider keys, sessions and history are the **server's**. Opening Crush in a terminal on the server shows the same sessions live.
+- Setup helper (optional, over SSH): check for `crush` on the server, install the pinned release if missing, and install a `systemd --user` unit (or a `tmux` fallback) for `crush server`. A server started that way keeps workspaces open when the phone drops off (§3.2), so long runs survive tunnels and pockets.
+- Workspace picker browses the server's filesystem over SFTP.
+
+### R-B "Local Crush, remote hands": Crush lives on the device, works on the server
+
+```
+Phone app ──► Termux: crush server  (config, API keys, sessions stay on phone)
+                        │
+                        └─ tool calls ──SSH──► server: project files + commands
+```
+
+Crush has no built-in "remote workspace", so this has to be assembled from its extension points. Crush supports:
+- `PreToolUse` hooks that can **rewrite tool input** (`updated_input`, shallow merge)
+- `PostToolUse` hooks that can replace output (`updated_output`)
+- `options.disabled_tools`
+- shell-backed **plugin tools**
+- built-in **SSH prompt handling** that routes password/passphrase prompts to the UI
+
+Candidate approaches:
+
+| | **B1. Mirror + remote exec** | **B2. Remote tool set** | **B3. sshfs mount** | **B4. Ship Crush to the server per run** |
+|---|---|---|---|---|
+| How | Project is mirrored into Termux (rsync). Crush's built-in file tools edit the local mirror. A `PreToolUse` hook pushes changes and rewrites every `bash` command to `ssh host 'cd /proj && …'`. A `PostToolUse` hook pulls changes back. | Disable the built-in file/bash tools. Add plugin tools (`remote_bash`, `remote_view`, `remote_edit`, `remote_grep`, …) that act over SSH. | Mount the remote project with sshfs. Crush works on it as if local. Commands still go through the hook from B1. | The app uploads the pinned Crush + your config to the server over SSH and runs it there (= R-A), then copies the sessions DB back afterwards. |
+| Native edit/diff UI and file history | ✅ (local edits) | ❌ (plugin output is plain text) | ✅ | ✅ |
+| Commands run on server | ✅ | ✅ | ✅ | ✅ |
+| Keys and config stay on phone | ✅ | ✅ | ✅ | ❌ (they're on the server during runs) |
+| Works without root | ✅ | ✅ | ❌ (Android FUSE needs root) | ✅ |
+| Cost / risk | Sync latency on big repos. Must sync before and after each command; `.git` and build outputs need rules. LSP runs on the phone (needs the toolchain) or is disabled. | Lots of tool plumbing, and the agent loses Crush's tuned tools | Root only | Sessions split between devices, sync conflicts |
+| Effort | Medium | Medium–high | Low (if rooted) | Medium |
+
+Leaning: **B1** keeps Crush's real tools and UI while commands run on the server. It needs `rsync` + `openssh` in Termux (`pkg install`). Hook scripts and the sync rules would ship with the app and be installed into Termux. *Decision pending.*
+
+#### R-B follow-up (feedback 2026-12-03)
+
+- **B1 rejected**: the agent edits a *copy* on the phone, so it isn't really working on the server.
+- **B3 + Shizuku: not possible without root.** Shizuku runs as the ADB `shell` user unless the phone is rooted. Mounting a FUSE filesystem (sshfs/rclone) needs `CAP_SYS_ADMIN` plus a setuid `fusermount`, and SELinux denies mounts from the `shell` domain. With a rooted phone Shizuku *can* run as root, but that's root again.
+- Other no-root tricks don't help either. `LD_PRELOAD` VFS shims can't hook Crush because it's a static Go binary that makes syscalls directly. proot can only remap paths to *local* files.
+
+Remaining options that really operate on the server, with Crush, config and sessions on the phone:
+
+| | **B2. Remote tools via plugins** | **B5. Remote tools via MCP over SSH** | **B6. Patched Crush with SFTP backend** |
+|---|---|---|---|
+| How | Disable built-in `bash/view/edit/write/glob/grep/ls`. Add plugin tools whose commands run `ssh host …` | Disable the same built-ins. Add an MCP server of type stdio, `command: ssh`, `args: [host, <mcp-server>]`. A filesystem/shell MCP server runs **on the server** and talks over the SSH pipe. | Patch Crush's file tools and shell to use SFTP + SSH exec when the workspace is remote (and propose it upstream) |
+| Real files and commands on the server | ✅ | ✅ | ✅ |
+| Config, keys and sessions on phone | ✅ | ✅ | ✅ |
+| Nice edit/diff cards | ✅ if the app renders our own tool names specially (we own the UI) | ✅ same | ✅ native |
+| Crush's file history (`file` events) and tuned built-in tools | ❌ | ❌ | ✅ |
+| LSP | Off (or `ssh host gopls`, but paths differ) | Same | Possible |
+| Server needs | sshd only | sshd + an MCP server binary (the app could install one) | sshd only |
+| Upstream coupling | Config only | Config only | **A Crush patch** to rebase on every pinned version (D6) |
+| Effort | Medium | Medium (less code if we reuse existing MCP servers) | High |
+
+## 5b. Local link options (decided: A, see D11)
+
+| # | Option | Security | Notes |
+|---|---|---|---|
+| A | SSH to Termux `sshd` on 127.0.0.1, key-only | Strong | Same code path as remote |
+| B | `socat`/`stunnel` mutual-TLS proxy on 127.0.0.1 → Crush socket | Strong | Lighter; plain HTTPS client |
+| C | Plain loopback TCP | **None** (any app can drive the agent) | Not recommended |
+| D | Reverse link: helper in Termux dials into the app with a one-time token (passed via RUN_COMMAND) | Strong | No listener in Termux; most custom code |
+| E | Abstract unix socket | None + likely blocked by SELinux between apps | Not recommended |
+
+Not viable: RUN_COMMAND-only (no streaming), sockets on `/sdcard` (FUSE), Termux internals (no forking, D10). Crush's server does no peer check (only its own client verifies the server UID). The barrier is Termux's private `$HOME`.
+
+## 6. UI (Compose, Material 3)
+
+1. **Connections**: list of profiles (Local, SSH host, URL), with status dot and server version.
+2. **Workspaces**: recent project paths per connection, plus "open path" with a remote directory picker over SSH (R1).
+3. **Sessions**: list with title, cost and busy indicator. Create / rename / delete.
+4. **Chat**:
+   - Streaming assistant text (Markdown) and a collapsible reasoning block.
+   - Tool-call cards: bash with live `tool_progress` output, file edits as a unified diff viewer, view/grep results.
+   - Permission bottom sheet: Allow once / Allow for session / Deny, with `danger` highlighted.
+   - Question sheet for all four question types. Secret sheet for pinentry/SSH prompts.
+   - Composer: text, attach file/photo (base64 `attachments`), cancel button while busy, queued-prompt indicator.
+5. **Settings**: model/provider picker (`/config/model`, `/config/provider-key`), permission mode (normal/yolo/sysadmin), LSP/MCP status, theme (can consume `host_theme`).
+
+## 7. Phasing
+
+| Phase | Scope                                                                                              |
+| ----- | -------------------------------------------------------------------------------------------------- |
+| 0     | Generate Kotlin API from `openapi.json`. SSE decoder. JVM tests against a real `crush server` on CI. |
+| 1     | Remote via chosen transport. Connections → workspaces → sessions → chat with permissions and cancel. |
+| 2     | Local mode: bundled binary, foreground service, unix socket, private project dir.                  |
+| 3     | Questions, pinentry/SSH prompts, diffs, notifications, settings, LSP/MCP status.                   |
+| 4     | Chosen on-device toolchain story (§4.2) and offline provider (§4.4).                               |
+
+## 7a. Local runtime options compared
+
+**UX goal (from you):** running Crush on the phone should be intuitive, easy and pretty. Termux (or anything else) can be plumbing under the hood. You should never see a terminal, SSH or a socket.
+
+### The options
+
+| | **L1. Self-contained (proot + Linux)** | **L2. Termux, auto-configured** | **L3. Termux + our plugin, same signing key** | **L4. Fork Termux** |
+|---|---|---|---|---|
+| What you install | Our APK only | Termux + our APK | Our builds of Termux + our plugin (replaces your existing Termux) | Our APK only |
+| One-time manual steps | None | Set `allow-external-apps = true` in Termux once, grant the "Run commands in Termux" permission | Uninstall/back up your current Termux | None |
+| How the app reaches Crush | Unix socket in our own data dir | SSH to Termux `sshd` on `127.0.0.1` (key auto-generated), or loopback TCP | Unix socket directly (shared Linux UID) | In-process / unix socket |
+| Tools (git, go, node…) | `apk add …` (Alpine) or `apt` (Debian) inside proot; the app gets a "Tools" screen | Full Termux `pkg` repo | Full Termux `pkg` repo | Full Termux `pkg` repo |
+| Performance | proot uses ptrace, so syscall-heavy work (builds, `git status` on big repos) is ~1.5–3× slower. LLM calls are unaffected. | Native | Native | Native |
+| First-run download | Rootfs (~3 MB Alpine / ~30 MB Debian) + Crush (tens of MB) + any tools | Crush + openssh via `pkg` | Crush via `pkg` | Bundled |
+| Build/maintenance effort for us | **High**: proot packaging, rootfs bootstrap, updates | **Low–medium**: RUN_COMMAND orchestration + SSH client | **Medium**: build and sign Termux ourselves on every update | **Very high**: maintain a GPLv3 fork. Termux packages are hard-wired to `com.termux`, so either keep that ID (can't coexist with real Termux) or rebuild the package repo. |
+| Works alongside your normal Termux | Yes | Yes (it *is* your Termux) | No (replaces it) | No if it keeps the `com.termux` ID |
+| Ease for you | ★★★★★ | ★★★☆☆ | ★★★★☆ | ★★★★★ |
+
+Notes:
+
+- L1 needs to exec binaries from app storage, so it targets SDK 28 like Termux does. That's fine for sideloading (D5), but not for Play.
+- L2 is the only option where we don't ship or build any Linux userland ourselves.
+- L3 works because Termux plugins share Termux's Linux user via `sharedUserId` and must be signed with the same key. We can only do that by building both APKs ourselves.
+
+### Where Shizuku fits
+
+[Shizuku](https://shizuku.rikka.app/) lets an app run privileged commands as the ADB `shell` user. You start it via Wireless debugging; root is optional. It **doesn't** provide a Linux userland, and `shell` can't read Termux's or our private data. So it can't *replace* any option above. It is a strong **add-on** for all of them:
+
+| Problem | Without Shizuku | With Shizuku (one tap in our app) |
+|---|---|---|
+| Android 12+ **phantom process killer** kills background child processes (Termux/proot shells, LSPs) with signal 9 | User runs ADB commands or (Android 14+) finds "Disable child process restrictions" in Developer options | App runs `device_config put activity_manager max_phantom_processes 2147483647` (and `settings put global settings_enable_monitor_phantom_procs false`) |
+| Battery optimisation pauses long agent runs | User navigates system settings | App runs `dumpsys deviceidle whitelist +<pkg>` (and for Termux in L2) |
+| Permission/settings prompts during setup | Several system dialogs | `pm grant` / `appops set` for runtime perms and all-files access |
+| Projects in shared storage (`/sdcard/…`) | All-files-access dialog | Granted via `appops` |
+
+Costs: it's a third app, and without root Shizuku has to be restarted after every reboot through Wireless debugging (once per boot). The device_config fix also resets on some ROMs after reboot, which the app can re-apply whenever Shizuku is up. **Recommendation: optional, auto-detected.** If Shizuku is running, the app offers "Make Crush reliable" and applies the fixes. If not, it shows a short manual guide.
+
+### L1 vs L2 in depth
+
+L3 and L4 are ruled out: you don't want to modify or fork Termux. The comparison below covers the two remaining options.
+
+- **L1 "Built-in"**: one APK with its own Linux userland under proot.
+- **L2 "Use my Termux"**: our APK drives your existing, unmodified Termux.
+
+#### 1. First-run experience
+
+**L1:** Install APK → open → "Set up" → progress bar (downloads the rootfs + Crush) → pick a provider/API key → chat. **0 trips into other apps.**
+
+**L2:** Install APK → open → the app detects Termux (or links you to F-Droid) → you open Termux and paste one line we show (`echo allow-external-apps=true >> ~/.termux/termux.properties`) → back in our app, tap "Allow" on the *Run commands in Termux* permission → the app installs `openssh`, generates a key, adds it to `authorized_keys`, downloads Crush and starts `sshd` + `crush server` → provider → chat. **1 paste in Termux + 1 permission dialog.** Some devices also need Termux's "Display over other apps" so it can start from the background.
+
+#### 2. Getting Crush itself
+
+- **Crush is not in the Termux package repo** as far as we could find. Its documented installs are npm (`@charmland/crush`) or release binaries.
+- **L2:** download the official `android/arm64` release binary into Termux `$PREFIX/bin` (no Node needed), pinned to the tested tag (D6). Updating means replacing the file.
+- **L1:** use the official `linux/arm64` binary inside the rootfs. Same pinning.
+
+#### 3. Tools the agent can use
+
+- **L2:** the Termux `pkg` repo (thousands of packages built for Android/bionic: git, go, rust, node, python, clang…). Gaps: prebuilt **glibc-only binaries don't run**. This affects e.g. some npm/pip packages with native prebuilds and vendor toolchains such as downloaded SDKs and some LSPs.
+- **L1:** a real Linux distro (Alpine `apk` / Debian `apt`). Generic `linux-arm64` binaries and prebuilds work (with Debian/glibc), so it's closer to the environment Crush is usually run in. Gaps: anything needing real kernel features (namespaces, Docker) or root.
+
+#### 4. Performance
+
+- **L2:** native speed.
+- **L1:** proot intercepts **every syscall via ptrace**. CPU-bound work is close to native, but syscall-heavy work (process spawning, `stat` storms such as `git status`, `npm install`, builds, starting editors) is noticeably slower. Third-party reports say multi-second startups that are near-instant natively, and ~44% lower UnixBench vs chroot. LLM latency, which dominates agent turns, is unaffected. *We'd benchmark our own workload before committing.*
+
+#### 5. Reliability while the phone is in your pocket
+
+| Risk | L1 | L2 |
+|---|---|---|
+| App killed in background | Our foreground service holds the server | **Two** apps must survive: Termux's session service *and* our service |
+| Android 12+ phantom process killer (limit of 32 child processes, SIGKILL) | Affects proot children | Affects Termux children |
+| Fix | Shizuku one-tap / Android 14+ developer toggle (same for both) | same |
+| OEM battery killers (Xiaomi, Samsung…) | One app to whitelist | Two apps to whitelist |
+
+#### 6. Security
+
+- **L1:** the server socket is in our private data dir, so no other app can reach it. Only our app has the userland.
+- **L2:** `allow-external-apps=true` lets **any app holding the RUN_COMMAND permission** run commands as Termux. The user grants that permission per app, but it's a broader door than L1. The Crush server stays on a unix socket inside Termux. We reach it via `sshd` bound to `127.0.0.1` with key-only auth, so other apps can't use it without our key (sshd itself is one more listener). Termux's own docs warn not to enable `allow-external-apps` if an untrusted app has the permission.
+
+#### 7. Your projects and files
+
+- **L2:** projects live in Termux `$HOME`. You can also open them in Termux yourself, use your existing git/SSH config, and so on. This is a big plus if you already use Termux.
+- **L1:** projects live in our app's data. We'd expose them to other apps via a `DocumentsProvider` (as Termux does), plus optional shared-storage access.
+- **Both:** `/sdcard` works but is slow (FUSE) and can't hold unix sockets or exec bits, so it isn't recommended for repos.
+
+#### 8. Storage
+
+- **L1:** a duplicate userland. ~30–50 MB for a minimal setup, growing to hundreds of MB to GBs with toolchains, separate from your Termux.
+- **L2:** reuses what you already have. Only Crush (tens of MB) is added.
+
+#### 9. Android platform risk
+
+- **Executing binaries:** apps targeting Android 10+ can't `exec()` files in their own data dir. Termux's Play build works around it via `system_linker_exec` (running binaries through `/system/bin/linker64`), and L1 can do the same. So L1 does **not** have to target SDK 28 after all. Proot already supports this mode.
+- **L2:** our app does no exec at all, so it can target the latest SDK freely. It inherits Termux's own platform risk.
+- **Termux variants:** the F-Droid/GitHub builds are the official ones. The Play Store build is a separate project, and whether RUN_COMMAND behaves the same there is **unverified**. **Not a target (D9): we support the F-Droid build.**
+
+#### 10. Build and maintenance effort (for us)
+
+| Work item | L1 | L2 |
+|---|---|---|
+| Kotlin client, UI, SSE, notifications | same | same |
+| SSH client | Not needed for local (remote still needs it) | Reused from remote (D4) |
+| Runtime | Package proot (+ linker exec), rootfs download/verify, distro choice, tool installer UI, upgrades | RUN_COMMAND orchestration, setup state machine, Termux detection/health checks |
+| Ongoing | Track proot + rootfs updates and Android exec changes | Track Termux behaviour changes |
+| Rough size | **Large** | **Small–medium** |
+
+#### 11. Overall
+
+| | L1 Built-in | L2 Use my Termux |
+|---|---|---|
+| Setup ease | ★★★★★ | ★★★☆☆ |
+| Speed | ★★★☆☆ | ★★★★★ |
+| Tool compatibility | ★★★★☆ (real Linux) | ★★★★☆ (huge repo, no glibc) |
+| Background reliability | ★★★★☆ | ★★★☆☆ |
+| Security | ★★★★★ | ★★★★☆ |
+| Fits your existing setup | ★★☆☆☆ | ★★★★★ |
+| Effort to build | ★★☆☆☆ | ★★★★☆ |
+
+Both options share ~80% of the code: the API client, UI, transport abstraction and Shizuku add-on. The runtime layer sits behind one `LocalRuntime` interface, so building one first and adding the other later is cheap to keep open.
+
+Sources: Termux RUN_COMMAND wiki and Termux:Tasker README (permission + `allow-external-apps`); termux/termux-app#5245 and the GrapheneOS forum (proot overhead reports); termux-play-store project (`system_linker_exec`, targetSdk); Termux "Android 10" wiki (exec restriction); Charm install docs (npm / binaries).
+
+## 7b. Library options
+
+Researched 2026-12-03. ✅ = verified in source, ⚠️ = needs a spike.
+
+### SSH (the most important choice)
+
+Crush listens on a **unix socket**, so the client must open OpenSSH's `direct-streamlocal@openssh.com` channel (the equivalent of `ssh -L local:/path/crush.sock`).
+
+| | **JSch (mwiede fork)** | **sshj** | **Apache MINA SSHD** |
+|---|---|---|---|
+| Latest | `2.28.9`, very active (commit 2026-12-03) | `0.41.2`, active (2026-12-01) | `2.20.1` stable, `3.0.0-M7` milestone |
+| Unix-socket forwarding | ✅ **Built in** (`ChannelDirectStreamLocal`) | ❌ Not built in. Doable by subclassing `AbstractDirectChannel(conn, "direct-streamlocal@openssh.com")` (protected constructor ✅), ~50 lines | ❌ Not built in. Custom client channel needed |
+| Exec + PTY (terminal tab), SFTP | ✅ | ✅ | ✅ (richest) |
+| Dependencies | **None** (optional BouncyCastle) | slf4j, asn-one, BouncyCastle | Several modules + slf4j |
+| Android | Widely used on Android (e.g. git and SFTP apps) | Widely used. Needs the full BouncyCastle provider registered over Android's stripped one | Upstream says Android is **"not verified"** |
+| Android Keystore key (non-exportable, ECDSA P-256) | Via a custom `Identity` (public interface) ⚠️ | JCA `PrivateKey` handle should work ⚠️ | JCA `KeyPair` should work ⚠️ |
+| API style | Old-fashioned, blocking | Clean, blocking | Async futures, large surface |
+| Size impact | Smallest | Medium (BouncyCastle is big) | Largest |
+
+Wiring: the SSH channel's streams are wrapped as a `java.net.Socket` and given to the HTTP client through a custom `SocketFactory`. That keeps everything in-process. We deliberately **don't** open an in-app `127.0.0.1` port-forward, because any app on the phone could use it.
+
+### HTTP + SSE
+
+| | **OkHttp 5 + okhttp-sse** | **Ktor client 3 (OkHttp engine) + SSE plugin** |
+|---|---|---|
+| Custom socket (SSH channel) | ✅ `socketFactory()` + custom `Dns` | ✅ via its OkHttp engine config (same mechanism underneath) |
+| SSE | `EventSource` | `sse { }` returns a `Flow` |
+| Coroutines | Via small wrappers | Native |
+| Multiplatform | No | Yes (irrelevant: Android-only, D1) |
+| Size / layers | Smaller, one layer | Ktor sits on top of OkHttp |
+| Fit with codegen | Retrofit or `openapi-generator` `jvm-okhttp4` | `openapi-generator` `jvm-ktor` |
+
+### JSON
+
+| | **kotlinx.serialization** | **Moshi** |
+|---|---|---|
+| Codegen | Compiler plugin, no reflection | KSP codegen |
+| Polymorphic SSE envelopes (`type` + `payload`) | ✅ `JsonContentPolymorphicSerializer` | ✅ `PolymorphicJsonAdapterFactory` |
+| Unknown fields/events | `ignoreUnknownKeys` | Lenient by default |
+| Pairs with | Ktor / any | OkHttp/Retrofit |
+
+### API code
+
+| | **Generate from `openapi.json` (v0.104.0)** | **Hand-written** | **Hybrid** |
+|---|---|---|---|
+| Models (~70 endpoints, many types) | Always matches the pinned tag | Tedious, drift-prone | Generated |
+| SSE event union | Generators model this poorly | Clean sealed classes | Hand-written |
+| Version bumps (D6) | Regenerate + diff | Manual audit | Regenerate models, review the events file |
+| Generator quirks | Odd names, nullable everywhere | None | Contained to models |
+
+### Dependency injection
+
+| | **Hilt** | **Koin** | **Manual** |
+|---|---|---|---|
+| Checking | Compile-time | Runtime (verify in tests) | Compile-time (plain code) |
+| Build cost | KSP/kapt, slower builds | None | None |
+| Compose/ViewModel support | First-class | Good | Hand-rolled factories |
+| Fits ~6 modules | Yes | Yes | Gets verbose as it grows |
+
+### Possibly later
+
+- **Terminal tab** (if wanted): Termux's own `terminal-emulator` + `terminal-view` libraries (Apache-2.0) render a PTY from our SSH exec channel. This is a library, not a fork.
+- Markdown in chat: e.g. `compose-markdown` / `richtext` ⚠️ pick at UI time. A diff viewer will probably be custom.
+
+## 8. Decisions
+
+| #  | Topic              | Decision                                   | Date       |
+| -- | ------------------ | ------------------------------------------ | ---------- |
+| D1 | Platform / UI      | Android only, Kotlin + Jetpack Compose     | 2026-12-03 |
+| D2 | Modes              | Both local (on-device) and remote          | 2026-12-03 |
+| D3 | On-device toolchain | **Termux integration** (option A, §4.2)   | 2026-12-03 |
+| D4 | Remote transport   | **SSH tunnel** (R1, §5)                    | 2026-12-03 |
+| D5 | Distribution       | **Personal sideload**                      | 2026-12-03 |
+| D6 | Upstream coupling  | **Pin a tested Crush tag**. Regenerate the client per tag and warn on `/v1/version` mismatch. | 2026-12-03 |
+| D7 | Min SDK            | **API 29 (Android 10)**                    | 2026-12-03 |
+| D8 | Offline            | **Not a requirement** (withdrawn). §4.4 is out of scope. | 2026-12-03 |
+| D9 | Supported Termux | **F-Droid build** (`com.termux`). The Play Store build is not a target, so its RUN_COMMAND uncertainty is moot. | 2026-12-03 |
+| D10 | Local runtime | **L2 only**: drive the user's existing F-Droid Termux. L1 (built-in proot), L3 and L4 are out of scope, and §4.1 (bundling `libcrush.so`) no longer applies. | 2026-12-03 |
+| D11 | Local link | **SSH to Termux on 127.0.0.1.** A separate `sshd` instance with its own config and port (not the user's 8022 setup), `ListenAddress 127.0.0.1`, key-only, only the app's Keystore key. Also gives shell, PTY (terminal tab) and SFTP. | 2026-12-03 |
+| D12 | Crush install in Termux | **Official pinned `android/arm64` release binary**, downloaded by the app into Termux. No Node.js. | 2026-12-03 |
+| D14 | Remote modes | **Two**: R-A remote Crush (everything on the server) and R-B local Crush with remote execution (§5a). R-B approach pending. | 2026-12-03 |
+| D15 | Remote mode B | **Deferred.** Build local + R-A first. B6 depends on whether upstream accepts native remote workspaces. | 2026-12-03 |
+| D16 | Crush pin | **v0.104.0** (latest tag, 2026-11-27, commit `cb76d94`). Generate the client from that tag's `openapi.json`. | 2026-12-03 |
+| D17 | App ID | **`dev.ilgax.crushmobile`** | 2026-12-03 |
+| D18 | Libraries | **SSH:** JSch (mwiede fork). **HTTP/SSE:** OkHttp 5 + okhttp-sse. **JSON:** kotlinx.serialization. **API code:** hybrid (models generated from Crush's Go `internal/proto` types, see D20; SSE events hand-written). **DI:** Hilt. | 2026-12-03 |
+| D19 | Terminal tab | **Yes, early** (first version). It shows the real Crush TUI over an SSH PTY channel, rendered with Termux's `terminal-emulator`/`terminal-view` libraries (Apache-2.0, a library dependency, not a fork). | 2026-12-03 |
+| D20 | API model source | **Generate Kotlin data classes from Crush's Go `internal/proto` structs** at the pinned tag, using a small Go generator in the repo. Reason: the v0.104.0 `openapi.json` (OpenAPI 3.2.1) has no `components`, inlines and duplicates every schema, omits the `/v1` prefix and contradicts the docs in places (e.g. marks `id` required on create-workspace). The spec is still used in tests to check route coverage. | 2026-12-03 |
+| D13 | Shizuku | **Optional add-on**, auto-detected. If it's running, offer "Make Crush reliable" (phantom-process limit, battery whitelist for our app + Termux, permission grants). Otherwise show a manual guide. | 2026-12-03 |
+
+Implications:
+
+- D3 + D5 + D10: Crush runs inside Termux, so nothing is bundled in the APK (§4.1 superseded).
+- D5: the Play Store W^X and licensing constraints are mostly moot for personal use.
+
+## 9. Open questions (need your decision)
+
+1. ~~Offline meaning~~: withdrawn (D8).
+2. ~~On-device toolchain~~: decided (D3).
+3. ~~Remote transport~~: decided (D4).
+4. ~~Crush binary source~~: decided (D12).
+5. ~~Distribution~~: decided (D5).
+6. ~~Min SDK~~: decided (D7).
+7. ~~Upstream-coupling policy~~: decided (D6).
+8. ~~How local mode connects to Crush in Termux~~: decided (D11).
+9. **R-B approach**: **deferred** (D15). B1 rejected, B3 needs root. Candidates: B2 plugins, B5 MCP over SSH, B6 patched Crush (you may propose native remote workspaces to the Crush maintainers), B4.
