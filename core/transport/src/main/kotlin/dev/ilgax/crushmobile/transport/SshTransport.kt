@@ -37,9 +37,18 @@ public data class SshConfig(
  */
 public class SshTransport(
     private val config: SshConfig,
-    private val identity: SshIdentity,
+    private val identity: SshIdentity?,
     private val hostKeyVerifier: HostKeyVerifier,
+    /**
+     * Fallback login when there is no [identity] or the key is not accepted. The key,
+     * when present, is always tried first.
+     */
+    private val passwordProvider: PasswordProvider? = null,
 ) : CrushTransport {
+    init {
+        require(identity != null || passwordProvider != null) { "SshTransport needs an identity, a password provider, or both" }
+    }
+
     private val lock = Any()
     private var session: Session? = null
     @Volatile private var closed = false
@@ -54,18 +63,31 @@ public class SshTransport(
         session?.takeIf { it.isConnected }?.let { return it }
         quietly { session?.disconnect() }
         val jsch = JSch()
-        identity.register(jsch)
-        jsch.hostKeyRepository = VerifierRepository(hostKeyVerifier)
+        identity?.register(jsch)
+        val repo = VerifierRepository(hostKeyVerifier)
+        jsch.hostKeyRepository = repo
         val s = jsch.getSession(config.user, config.host, config.port)
         s.setConfig("StrictHostKeyChecking", "yes")
-        s.setConfig("PreferredAuthentications", "publickey")
+        s.setConfig(
+            "PreferredAuthentications",
+            if (passwordProvider != null) "publickey,keyboard-interactive,password" else "publickey",
+        )
+        val ui = passwordProvider?.let { PasswordUserInfo(config.host, config.user, it) }
+        if (ui != null) s.userInfo = ui
         s.setDaemonThread(true)
         s.serverAliveInterval = config.keepAliveIntervalMs
         s.serverAliveCountMax = config.keepAliveMaxMissed
         try {
             s.connect(config.connectTimeoutMs)
         } catch (e: JSchException) {
+            repo.failure?.let { throw it } // HostKeyChangedException etc., not JSch's generic message
+            if (ui?.cancelled == true) throw SshAuthCancelledException("SSH login to ${config.user}@${config.host} cancelled")
+            if (e.message?.startsWith("Auth") == true) {
+                throw SshAuthFailedException("SSH authentication to ${config.user}@${config.host}:${config.port} failed: ${e.message}")
+            }
             throw IOException("SSH connect to ${config.host}:${config.port} failed: ${e.message}", e)
+        } finally {
+            ui?.wipe()
         }
         session = s
         s

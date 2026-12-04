@@ -1,6 +1,7 @@
 package dev.ilgax.crushmobile.api
 
 import dev.ilgax.crushmobile.api.model.ContentPart
+import dev.ilgax.crushmobile.api.model.SelectedModel
 import dev.ilgax.crushmobile.api.model.text
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.nio.file.Files
 
 /**
@@ -34,6 +36,7 @@ class MockLlmE2ETest {
             """
             provider add mock --type completions --base-url "${m.baseUrl}" --api-key dummy
             model add mock/mock-model --name "Mock Model" --context-window 8000 --default-max-tokens 1000
+            model add mock/mock-model-2 --name "Mock Model 2" --context-window 8000 --default-max-tokens 1000
             model large mock/mock-model
             model small mock/mock-model
             """.trimIndent() + "\n",
@@ -60,7 +63,7 @@ class MockLlmE2ETest {
         assertEquals("Hello from mock", done.run.text)
         assertTrue(done.run.error.isNullOrEmpty())
 
-        // Observed on v0.104.0: the final assistant `message` update can arrive *after*
+        // Observed on v0.105.0: the final assistant `message` update can arrive *after*
         // run_complete (docs say before), so wait for it rather than assume ordering.
         fun assistantWithText() = probe.seen.filterIsInstance<CrushEvent.MessageChanged>()
             .map { it.message }.filter { it.role == "assistant" && it.text.isNotEmpty() }
@@ -134,6 +137,48 @@ class MockLlmE2ETest {
         assertTrue(api.grantPermission(ws.id, req, PermissionAction.DENY))
         probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-deny-1" } }
         assertTrue(!Files.exists(s.project.resolve("denied-out.txt")))
+        conn.close()
+    }
+
+    @Test
+    fun `session model pin applies to the next turn only for that session`() = runBlocking {
+        val models = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val (s, _) = setup { body, _ ->
+            models += body["model"]!!.jsonPrimitive.content
+            MockLlm.Reply.Text("ok")
+        }
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "normal", agentInit = AgentInit.None)
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        assertTrue(!api.getAgent(ws.id).isReady, "v0.105.0 builds the agent only on POST /agent/init")
+        assertThrows<CrushApiException> { runBlocking { api.setSessionModel(ws.id, "x", SelectedModel("mock-model", "mock")) } }
+        api.initAgent(ws.id)
+        val session = api.createSession(ws.id, "pin")
+        val other = api.createSession(ws.id, "other")
+
+        // v0.105.0: a fresh session runs on the default and reports no running jobs.
+        assertEquals(0, api.runningJobs(ws.id, session.id))
+        api.setSessionModel(ws.id, session.id, SelectedModel(model = "mock-model-2", provider = "mock"))
+
+        fun modelOf(info: kotlinx.serialization.json.JsonElement?) = info!!.jsonObject["model"]!!.jsonPrimitive.content
+        assertEquals("mock-model-2", modelOf(api.getAgentSession(ws.id, session.id).modelCfg))
+        assertEquals("mock-model", modelOf(api.getAgentSession(ws.id, other.id).modelCfg))
+        assertEquals("mock-model", modelOf(api.getAgent(ws.id).modelCfg)) // workspace default unchanged
+
+        api.sendPrompt(ws.id, session.id, "run-pin-1", "hi")
+        probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-pin-1" } }
+        api.sendPrompt(ws.id, other.id, "run-pin-2", "hi")
+        probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-pin-2" } }
+        assertEquals("mock-model-2", models.first(), "requests: $models")
+        assertEquals("mock-model", models.last(), "requests: $models")
+
+        // An unbuildable selection is rejected and leaves the pin alone.
+        val bad = assertThrows<CrushApiException> {
+            runBlocking { api.setSessionModel(ws.id, session.id, SelectedModel(model = "nope", provider = "nope")) }
+        }
+        assertTrue(bad.status >= 400, "status ${bad.status}")
+        assertEquals("mock-model-2", modelOf(api.getAgentSession(ws.id, session.id).modelCfg))
         conn.close()
     }
 }

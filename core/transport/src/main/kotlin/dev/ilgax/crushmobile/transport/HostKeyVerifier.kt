@@ -5,6 +5,7 @@ import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.UserInfo
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -19,14 +20,31 @@ public class PresentedHostKey(
 ) {
     /** `SHA256:<base64 no padding>`, the format `ssh-keygen -l` prints. */
     public val fingerprintSha256: String
-        get() = "SHA256:" + Base64.getEncoder().withoutPadding()
-            .encodeToString(MessageDigest.getInstance("SHA-256").digest(keyBlob))
+        get() = fingerprintSha256(keyBlob)
+
+    /** Host part of [hostSpec] (brackets removed). */
+    public val host: String
+        get() = if (hostSpec.startsWith("[") && hostSpec.contains("]:")) hostSpec.substring(1, hostSpec.lastIndexOf("]:")) else hostSpec
+
+    /** Port part of [hostSpec] (22 when it has none). */
+    public val port: Int
+        get() = if (hostSpec.startsWith("[") && hostSpec.contains("]:")) {
+            hostSpec.substring(hostSpec.lastIndexOf("]:") + 2).toIntOrNull() ?: 22
+        } else 22
+
+    public companion object {
+        /** `SHA256:<base64 no padding>` of a raw public-key blob, like OpenSSH. */
+        public fun fingerprintSha256(blob: ByteArray): String = "SHA256:" + Base64.getEncoder().withoutPadding()
+            .encodeToString(MessageDigest.getInstance("SHA-256").digest(blob))
+    }
 }
 
 /**
  * Decides whether to trust a server's host key. Called on the connecting
  * thread; implementations that prompt the user must bridge to the UI
- * themselves (and fail closed on timeout).
+ * themselves (and fail closed on timeout). Returning false rejects the key; an
+ * implementation may instead throw an [IOException] subclass (e.g.
+ * [HostKeyChangedException]), which [SshTransport] rethrows unchanged.
  */
 public fun interface HostKeyVerifier {
     public fun verify(key: PresentedHostKey): Boolean
@@ -52,9 +70,18 @@ public class KnownHostsVerifier(knownHosts: String) : HostKeyVerifier {
 
 /** Adapts a [HostKeyVerifier] to JSch's repository SPI. */
 internal class VerifierRepository(private val verifier: HostKeyVerifier) : HostKeyRepository {
+    /** Why verification failed, when the verifier threw; JSch would only report a generic error. */
+    @Volatile var failure: IOException? = null
+        private set
+
     override fun check(host: String, key: ByteArray): Int {
         val presented = PresentedHostKey(host, blobType(key), key)
-        return if (verifier.verify(presented)) HostKeyRepository.OK else HostKeyRepository.NOT_INCLUDED
+        return try {
+            if (verifier.verify(presented)) HostKeyRepository.OK else HostKeyRepository.NOT_INCLUDED
+        } catch (e: IOException) {
+            failure = e
+            HostKeyRepository.NOT_INCLUDED
+        }
     }
 
     override fun add(hostkey: HostKey?, ui: UserInfo?) {}

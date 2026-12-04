@@ -21,7 +21,7 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-// Integration tests need a Crush v0.104.0 binary. Resolution order:
+// Integration tests need a Crush v0.105.0 binary. Resolution order:
 // -PcrushBin=<path>, then $CRUSH_BIN. When neither is set the integration tests
 // skip themselves (Assumptions).
 tasks.test {

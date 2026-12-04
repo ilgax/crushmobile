@@ -6,11 +6,11 @@ import org.junit.jupiter.api.Test
 
 /**
  * Every route CrushApi uses must exist in the server's own OpenAPI document
- * (v0.104.0). That document omits the `/v1` prefix and uses `{param}` paths.
+ * (v0.105.0). That document omits the `/v1` prefix and uses `{param}` paths.
  */
 class OpenApiRouteCoverageTest {
     private val spec = CrushJson.parseToJsonElement(
-        javaClass.getResourceAsStream("/openapi-v0.104.0.json")!!.readBytes().decodeToString(),
+        javaClass.getResourceAsStream("/openapi-v0.105.0.json")!!.readBytes().decodeToString(),
     ).jsonObject
     private val paths = spec["paths"]!!.jsonObject
 
@@ -20,7 +20,7 @@ class OpenApiRouteCoverageTest {
             val item = paths[r.template.removePrefix("/v1")]?.jsonObject
             item == null || item[r.method.lowercase()] == null
         }
-        assertTrue(missing.isEmpty(), "routes missing from openapi-v0.104.0.json: $missing")
+        assertTrue(missing.isEmpty(), "routes missing from openapi-v0.105.0.json: $missing")
     }
 
     @Test

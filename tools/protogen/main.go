@@ -1,7 +1,7 @@
 // Command protogen generates Kotlin data classes from the Go structs in a
 // Crush source checkout's internal/proto package (design decision D20).
 //
-// Usage: protogen -src <crush-src-dir> -out <Proto.kt> [-tag v0.104.0]
+// Usage: protogen -src <crush-src-dir> -out <Proto.kt> [-tag v0.105.0]
 package main
 
 import (

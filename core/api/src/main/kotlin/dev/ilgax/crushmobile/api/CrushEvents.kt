@@ -68,7 +68,7 @@ public class CrushEvents(
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 if (response != null && !response.isSuccessful) {
                     val body = runCatching { response.body.string() }.getOrDefault("")
-                    close(api.mapError(response.code, body))
+                    close(api.mapError(Route.EVENTS, response.code, body))
                 } else {
                     close(t ?: IOException("event stream failed"))
                 }

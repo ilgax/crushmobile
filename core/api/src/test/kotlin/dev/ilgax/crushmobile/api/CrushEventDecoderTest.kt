@@ -17,7 +17,7 @@ import kotlinx.serialization.SerializationException
 /**
  * Payloads follow internal/server/events.go `wrapEvent` + internal/proto. The
  * session / message / run_complete / agent_event lines were captured from a
- * live v0.104.0 server (see MockLlmE2ETest); the rest are built from the Go
+ * live v0.105.0 server (see MockLlmE2ETest); the rest are built from the Go
  * struct definitions.
  */
 class CrushEventDecoderTest {
@@ -259,9 +259,9 @@ class CrushEventDecoderTest {
         assertNull(cleared.state.theme)
         assertEquals(EventAction.Deleted, cleared.action)
         val up = decode<CrushEvent.UpdateAvailableEvent>(
-            ev("update_available", "updated", """{"current_version":"v0.104.0","latest_version":"v0.105.0","is_development":false}"""),
+            ev("update_available", "updated", """{"current_version":"v0.105.0","latest_version":"v0.106.0","is_development":false}"""),
         )
-        assertEquals("v0.105.0", up.update.latestVersion)
+        assertEquals("v0.106.0", up.update.latestVersion)
     }
 
     @Test

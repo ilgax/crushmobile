@@ -40,7 +40,7 @@ class SshE2ETest {
     fun `api and event stream through an ssh tunnel`() = runBlocking {
         val t = setup()
         val api = CrushApi(t.okHttpClient())
-        assertEquals("v0.104.0", api.version().version)
+        assertEquals("v0.105.0", api.version().version)
         api.health()
 
         val conn = WorkspaceConnection(api, CrushEvents(t.okHttpClient()), crush!!.project.toString(), scope)

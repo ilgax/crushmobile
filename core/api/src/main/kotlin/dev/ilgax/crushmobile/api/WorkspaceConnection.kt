@@ -24,6 +24,18 @@ import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.UUID
 
+/** What [WorkspaceConnection] does about `POST /v1/workspaces/{id}/agent/init`. */
+public enum class AgentInit {
+    /** Init the agent as an interactive (TUI-like) client. */
+    Interactive,
+
+    /** Init as a non-interactive (`crush run`-like) client. */
+    NonInteractive,
+
+    /** Never init; the caller does it. */
+    None,
+}
+
 /**
  * Implements the client lifecycle of docs/server/API.md for one workspace:
  *
@@ -35,7 +47,12 @@ import java.util.UUID
  *    emit [CrushEvent.Reconnected] so the UI refetches (no server-side replay);
  * 4. `404` means the workspace is gone (server restarted, grace period over):
  *    POST it again and swap to the new id ([workspace] changes);
- * 5. [close] calls `DELETE /v1/clients/{client_id}`.
+ * 5. [close] calls `DELETE /v1/clients/{client_id}`;
+ * 6. since v0.105.0 the server no longer builds the agent when a workspace opens, so
+ *    (per [agentInit]) the agent is initialised once the stream is attached, after a
+ *    re-open, and after a reconnect that finds `is_ready=false`. `POST .../agent/init`
+ *    is idempotent server-side (an existing agent is kept, only its models/tools are
+ *    refreshed), but we skip it when `GET .../agent` already says ready.
  *
  * [events] is hot with no replay: collect it before calling [open] if the first
  * events matter.
@@ -47,6 +64,7 @@ public class WorkspaceConnection(
     private val scope: CoroutineScope,
     public val clientId: String = UUID.randomUUID().toString(),
     private val permissionMode: String? = null,
+    private val agentInit: AgentInit = AgentInit.Interactive,
     private val connectTimeoutMs: Long = 30_000,
     private val backoffMs: (attempt: Int) -> Long = { n -> minOf(500L shl minOf(n, 5), 10_000L) },
 ) {
@@ -62,6 +80,11 @@ public class WorkspaceConnection(
 
     private val _state = MutableStateFlow(State.Idle)
     public val state: StateFlow<State> = _state.asStateFlow()
+
+    private val _agentInitError = MutableStateFlow<IOException?>(null)
+
+    /** The last automatic agent-init failure (null after a success or when [agentInit] is None). */
+    public val agentInitError: StateFlow<IOException?> = _agentInitError.asStateFlow()
 
     private val workspaceLock = Mutex()
     private var job: Job? = null
@@ -97,6 +120,7 @@ public class WorkspaceConnection(
             abort()
             throw e
         }
+        tryEnsureAgent(workspaceId)
         return _workspace.value ?: ws
     }
 
@@ -110,6 +134,7 @@ public class WorkspaceConnection(
             block(id)
         } catch (e: WorkspaceNotFoundException) {
             val fresh = ensureWorkspace(force = true, staleId = id)
+            if (fresh.id != id) tryEnsureAgent(fresh.id)
             block(fresh.id)
         }
     }
@@ -158,6 +183,28 @@ public class WorkspaceConnection(
             ws
         }
 
+    /**
+     * Agent init is best effort: without a configured provider the server answers 500
+     * ("coder agent configuration is missing") and the workspace is still usable (the
+     * caller configures a provider, then calls [CrushApi.initAgent] itself). The failure
+     * is published in [agentInitError]; a later reconnect retries.
+     */
+    private suspend fun tryEnsureAgent(id: String) {
+        try {
+            ensureAgent(id)
+            _agentInitError.value = null
+        } catch (e: IOException) {
+            _agentInitError.value = e
+        }
+    }
+
+    /** Inits the agent unless [agentInit] is [AgentInit.None] or the server reports it ready. */
+    private suspend fun ensureAgent(id: String) {
+        if (agentInit == AgentInit.None) return
+        if (api.getAgent(id).isReady) return
+        api.initAgent(id, interactive = agentInit == AgentInit.Interactive)
+    }
+
     private suspend fun runLoop(firstAttach: CompletableDeferred<Unit>) {
         attempt = 0
         while (scope.isActive) {
@@ -204,6 +251,8 @@ public class WorkspaceConnection(
             firstAttach.complete(Unit)
             return
         }
+        // A re-opened workspace (server restart) has no agent yet; a failure here is retried on the next reconnect.
+        tryEnsureAgent(workspaceId)
         // Re-report the current session so the server re-delivers pending prompts.
         currentSessionId?.let { sid ->
             try { api.setCurrentSession(workspaceId, clientId, sid) } catch (_: IOException) { }
