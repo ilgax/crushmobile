@@ -8,6 +8,8 @@ import dev.ilgax.crushmobile.api.model.VersionInfo
 import dev.ilgax.crushmobile.domain.profile.AppKey
 import dev.ilgax.crushmobile.domain.profile.AuthKind
 import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
+import dev.ilgax.crushmobile.domain.profile.ProfileKind
+import dev.ilgax.crushmobile.domain.termux.TermuxScripts
 import dev.ilgax.crushmobile.domain.profile.SecretStore
 import dev.ilgax.crushmobile.domain.workspace.WorkspaceSession
 import dev.ilgax.crushmobile.transport.FileKeyIdentity
@@ -189,7 +191,11 @@ public class ServerConnection(
             api, checkNotNull(eventsOrNull) { "not connected" }, path, scope,
             permissionMode = permissionMode, agentInit = AgentInit.Interactive,
         )
-        val session = WorkspaceSession(conn, api, scope)
+        val socket = checkNotNull(socketPath) { "not connected" }
+        val session = WorkspaceSession(conn, api, scope) { ws ->
+            val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
+            SshConfigFileSource(transport, launcher, socket) { ws.workspace.value?.dataDir to ws.path }
+        }
         // Subscribe to events before the stream attaches: the flow has no replay.
         session.start()
         try {
@@ -208,6 +214,42 @@ public class ServerConnection(
         ws.forEach { runCatching { it.close() } }
         runCatching { transportOrNull?.close() }
         transportOrNull = null; apiOrNull = null; eventsOrNull = null; socketPath = null
+    }
+
+    /** The paths of the workspaces opened through this connection, in opening order. */
+    public fun openPaths(): List<String> = synchronized(workspaces) { workspaces.map { it.path } }
+
+    /**
+     * Restarts `crush server` for this connection (D45): closes the open workspaces (running sessions are
+     * interrupted), stops the server and starts a fresh one over the same SSH session. On the phone's own
+     * Termux the app's `server.pid` logic is used, elsewhere the launcher's /proc scan finds the server by
+     * its socket. Returns the paths that were open so the caller can reopen them.
+     */
+    public suspend fun restartServer(): List<String> = withContext(Dispatchers.IO) {
+        val socket = checkNotNull(socketPath) { "not connected" }
+        val t = transport
+        val paths = openPaths()
+        val ws = synchronized(workspaces) { workspaces.toList().also { workspaces.clear() } }
+        ws.forEach { runCatching { it.close() } }
+        val launcher = CrushServerLauncher(t, profile.socketPath, profile.crushCommand, deps.serverEnv) // quiet: the state stays Connected for the screens
+        try {
+            if (profile.kind == ProfileKind.LocalTermux) {
+                val r = t.run("sh -c " + shellQuote(TermuxScripts.restartServer), 60_000)
+                if (!r.ok) throw ServerStartException("Cannot restart Crush: " + r.stderr.trim().ifBlank { "exit ${r.exit}" })
+            } else {
+                launcher.stopServer(socket)
+            }
+            launcher.ensureStarted(socket, { lastHealthError }) { isUp(api) }
+            val version = api.version()
+            _state.value = ConnectionState.Connected(version, versionWarning(version))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val f = ConnectionFailure.from(e)
+            _state.value = ConnectionState.Failed(f)
+            throw ConnectionFailureException(f, e)
+        }
+        paths
     }
 
     /** A folder on the server: its absolute path and whether it exists. */
@@ -236,7 +278,7 @@ public class ServerConnection(
 
     /** Non-suspending best-effort close (SSH teardown is blocking I/O, so it runs on its own thread). */
     override fun close() {
-        Thread { runBlocking { disconnect() } }.apply { isDaemon = true }.start()
+        Thread { runCatching { runBlocking { disconnect() } } }.apply { isDaemon = true }.start()
     }
 
     public companion object {

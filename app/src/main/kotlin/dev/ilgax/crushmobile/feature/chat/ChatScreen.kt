@@ -21,7 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -195,7 +195,7 @@ private fun Composer(
                 FilledIconButton(
                     { val t = text.trim(); if (t.isNotEmpty()) { onSend(t); text = "" } },
                     Modifier.size(52.dp), enabled = enabled && text.isNotBlank(),
-                ) { Icon(Icons.Filled.KeyboardArrowUp, "Send") }
+                ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
             }
         }
     }

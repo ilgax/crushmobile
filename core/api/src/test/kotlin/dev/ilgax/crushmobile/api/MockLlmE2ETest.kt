@@ -181,4 +181,19 @@ class MockLlmE2ETest {
         assertEquals("mock-model-2", modelOf(api.getAgentSession(ws.id, session.id).modelCfg))
         conn.close()
     }
+
+    @Test
+    fun `session settings routes rename, note and auto-approve work against v0105`() = runBlocking {
+        val (s, _) = setup { _, _ -> MockLlm.Reply.Text("ok") }
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "normal", agentInit = AgentInit.None)
+        val ws = conn.open()
+        api.initAgent(ws.id)
+        val session = api.createSession(ws.id, "before")
+        assertEquals("after", api.renameSession(ws.id, session.id, "after").title)
+        assertEquals("after", api.getSession(ws.id, session.id).title)
+        api.addSessionNote(ws.id, session.id, "remember this")
+        api.autoApproveSession(ws.id, session.id)
+        conn.close()
+    }
 }

@@ -154,8 +154,8 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
             SectionLabel("Appearance")
             Muted("The app follows the theme of the Crush workspace you have open (D26).")
 
-            SectionLabel("Crush")
-            Muted("Pinned server version: ${ServerConnection.PINNED_CRUSH_VERSION}")
+            SectionLabel("Crush version")
+            Muted("Pinned server version: ${ServerConnection.PINNED_CRUSH_VERSION}. Crush's own settings are under the connection's menu (Crush settings) and a folder's menu (Project settings) in the drawer.")
 
             SectionLabel("Shizuku")
             // TODO(D13): Shizuku integration (optional privileged helper for starting Termux services) is not implemented yet.

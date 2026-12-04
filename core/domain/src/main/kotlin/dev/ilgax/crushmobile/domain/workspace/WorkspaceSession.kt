@@ -7,6 +7,10 @@ import dev.ilgax.crushmobile.api.WorkspaceConnection
 import dev.ilgax.crushmobile.api.model.Session
 import dev.ilgax.crushmobile.api.model.Workspace
 import dev.ilgax.crushmobile.domain.chat.ChatController
+import dev.ilgax.crushmobile.domain.settings.ConfigBackend
+import dev.ilgax.crushmobile.domain.settings.ConfigFileSource
+import dev.ilgax.crushmobile.domain.settings.ConfigScope
+import dev.ilgax.crushmobile.domain.settings.SettingsController
 import dev.ilgax.crushmobile.theme.CrushPalette
 import dev.ilgax.crushmobile.theme.ThemeResolver
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +33,7 @@ public class WorkspaceSession internal constructor(
     public val connection: WorkspaceConnection,
     private val api: CrushApi,
     private val scope: CoroutineScope,
+    files: ((WorkspaceSession) -> ConfigFileSource)? = null,
 ) {
     public val path: String get() = connection.path
     public val workspace: StateFlow<Workspace?> get() = connection.workspace
@@ -71,6 +76,21 @@ public class WorkspaceSession internal constructor(
     /** The resolved workspace config as JSON; null until known. */
     public val config: StateFlow<JsonElement?> = _config.asStateFlow()
 
+    /** Runs [block] with the REST client and this workspace's id (settings screens: MCP, LSP, skills, restarts). */
+    public suspend fun <T> withApi(block: suspend (CrushApi, String) -> T): T = connection.withWorkspace { block(api, it) }
+
+    /** Reads and writes this workspace's Crush config (D39-D41); it shares [config], so the theme follows edits. */
+    public val settings: SettingsController = SettingsController(object : ConfigBackend {
+        override val config: StateFlow<JsonElement?> get() = _config
+        override suspend fun set(scope: ConfigScope, key: String, value: JsonElement) {
+            connection.withWorkspace { api.setConfigField(it, scope.wire, key, value) }
+        }
+        override suspend fun remove(scope: ConfigScope, key: String) {
+            connection.withWorkspace { api.removeConfigField(it, scope.wire, key) }
+        }
+        override suspend fun refresh() = refreshConfig()
+    }, files?.invoke(this))
+
     private val _sessions = MutableStateFlow<List<Session>>(emptyList())
 
     /** Top-level sessions, most recently updated first. */
@@ -93,6 +113,7 @@ public class WorkspaceSession internal constructor(
     internal suspend fun afterOpen() {
         _config.value = connection.workspace.value?.config
         runCatching { refreshConfig() }
+        runCatching { settings.reloadScopes() }
         runCatching { refreshSessions() }
     }
 

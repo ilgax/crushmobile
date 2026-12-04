@@ -8,6 +8,9 @@ import kotlinx.coroutines.delay
  * socket path on the server, and starts the server there (detached, so it outlives the SSH
  * session and keeps workspaces open when the phone drops off) when no socket is present.
  */
+/** The global config file of a Crush server and whether it was read from that server's own environment. */
+internal data class GlobalConfigLocation(val path: String, val fromServer: Boolean)
+
 internal class CrushServerLauncher(
     private val transport: SshTransport,
     private val socketPath: String,
@@ -80,6 +83,32 @@ internal class CrushServerLauncher(
         return r.stdout.trim().takeIf { r.ok && it.isNotEmpty() }
     }
 
+    /** Both spellings of the server's command line, one per line, for the /proc scans (stdin keeps them off our own cmdline). */
+    private fun patterns(socket: String) = "server --host unix://$socket\nserver --host unix://${socketPath.trim()}\n".toByteArray()
+
+    /**
+     * Stops every live `crush server` of our socket (TERM, then KILL after 5 s) and removes the socket,
+     * so the next [ensureStarted] starts a fresh one. The remote half of "Restart Crush" (D45).
+     */
+    suspend fun stopServer(socket: String) {
+        val r = transport.run("sh -c " + shellQuote(STOP_SERVER_SCRIPT), 30_000, stdin = patterns(socket))
+        if (!r.ok) throw ServerStartException("Cannot stop the Crush server: " + r.stderr.trim().ifBlank { "exit ${r.exit}" })
+        sh("rm -f ${shellQuote(socket)}")
+    }
+
+    /**
+     * Where the server's global config file is (`ScopeGlobal`, `config.GlobalConfigData()`): `$CRUSH_GLOBAL_DATA/crush.json`,
+     * else `$XDG_DATA_HOME/crush/crush.json`, else `$HOME/.local/share/crush/crush.json`, taken from the
+     * environment of the running server process (`/proc/<pid>/environ`), because that is what Crush resolved.
+     * Without such a process the login shell's environment is used; [GlobalConfigLocation.fromServer] says which.
+     */
+    suspend fun globalConfigLocation(socket: String): GlobalConfigLocation {
+        val r = transport.run("sh -c " + shellQuote(GLOBAL_CONFIG_SCRIPT), 15_000, stdin = patterns(socket))
+        val lines = r.stdout.lines().filter { it.isNotBlank() }
+        if (!r.ok || lines.size < 2) throw ServerStartException("Cannot work out where Crush keeps its global config: " + r.stderr.trim().ifBlank { "no HOME or XDG_DATA_HOME" })
+        return GlobalConfigLocation(lines[1], lines[0] == "proc")
+    }
+
     private fun logFile(socket: String) = socket.substringBeforeLast('/', ".") + "/server.log"
 
     private fun startScript(socket: String, crush: String): String {
@@ -103,6 +132,46 @@ internal class CrushServerLauncher(
               case "$cmd" in *"$p1"*|*"$p2"*) echo "$pid"; exit 0;; esac
             done
             exit 1
+        """.trimIndent()
+
+        private val STOP_SERVER_SCRIPT = $$"""
+            read -r p1; read -r p2
+            PIDS=""
+            for f in /proc/[0-9]*/cmdline; do
+              pid=${f#/proc/}; pid=${pid%/cmdline}
+              cmd=$(tr '\0' ' ' < "$f" 2>/dev/null) || continue
+              case "$cmd" in *"$p1"*|*"$p2"*) PIDS="$PIDS $pid";; esac
+            done
+            for p in $PIDS; do kill "$p" 2>/dev/null; done
+            i=0
+            while [ $i -lt 25 ]; do
+              up=0; for p in $PIDS; do kill -0 "$p" 2>/dev/null && up=1; done
+              [ $up = 0 ] && break
+              sleep 0.2; i=$((i + 1))
+            done
+            for p in $PIDS; do if kill -0 "$p" 2>/dev/null; then kill -9 "$p" 2>/dev/null; fi; done
+            echo "$PIDS"
+        """.trimIndent()
+
+        private val GLOBAL_CONFIG_SCRIPT = $$"""
+            read -r p1; read -r p2
+            pid=""
+            for f in /proc/[0-9]*/cmdline; do
+              q=${f#/proc/}; q=${q%/cmdline}
+              cmd=$(tr '\0' ' ' < "$f" 2>/dev/null) || continue
+              case "$cmd" in *"$p1"*|*"$p2"*) pid="$q"; break;; esac
+            done
+            envof() { tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n "s/^$1=//p" | head -n 1; }
+            if [ -n "$pid" ] && [ -r "/proc/$pid/environ" ]; then
+              src=proc; CG=$(envof CRUSH_GLOBAL_DATA); XD=$(envof XDG_DATA_HOME); H=$(envof HOME)
+            else
+              src=shell; CG="$CRUSH_GLOBAL_DATA"; XD="$XDG_DATA_HOME"; H="$HOME"
+            fi
+            if [ -n "$CG" ]; then p="$CG/crush.json"
+            elif [ -n "$XD" ]; then p="$XD/crush/crush.json"
+            elif [ -n "$H" ]; then p="$H/.local/share/crush/crush.json"
+            else echo "no HOME" >&2; exit 3; fi
+            echo "$src"; echo "$p"
         """.trimIndent()
 
         // Non-interactive SSH shells rarely have the user's PATH additions.

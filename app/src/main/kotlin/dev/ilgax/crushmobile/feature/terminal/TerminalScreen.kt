@@ -207,7 +207,8 @@ internal class TerminalLink(
             }
             val code = x.waitForExit(2000)
             end(if (code == null || code == 0) "Session ended." else "Session ended (exit $code).")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // also an InterruptedException or an Error out of JSch while the screen closes: never leave the thread uncaught
             if (!closed) end("Terminal failed: ${e.message ?: e.javaClass.simpleName}")
         }
     }
@@ -237,14 +238,14 @@ internal class TerminalLink(
                 }
             }
         } catch (_: IOException) {
-        } catch (e: Exception) {
-            end("Terminal input stopped: ${e.message ?: e.javaClass.simpleName}")
+        } catch (e: Throwable) {
+            if (!closed) end("Terminal input stopped: ${e.message ?: e.javaClass.simpleName}")
         }
     }
 
     fun sendText(s: String) {
         val out = exec?.stdin ?: return
-        thread(isDaemon = true) { try { synchronized(this) { out.write(s.toByteArray()); out.flush() } } catch (_: IOException) {} }
+        thread(isDaemon = true) { try { synchronized(this) { out.write(s.toByteArray()); out.flush() } } catch (_: Exception) {} } // closing the channel may fail any way: never throw out of the thread
     }
 
     fun sendKey(keyCode: Int) {

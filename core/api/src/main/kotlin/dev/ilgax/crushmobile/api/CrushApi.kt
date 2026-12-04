@@ -64,6 +64,10 @@ public enum class Route(public val method: String, public val template: String) 
     CREATE_SESSION("POST", "/v1/workspaces/{id}/sessions"),
     GET_SESSION("GET", "/v1/workspaces/{id}/sessions/{sid}"),
     DELETE_SESSION("DELETE", "/v1/workspaces/{id}/sessions/{sid}"),
+    UPDATE_SESSION("PUT", "/v1/workspaces/{id}/sessions/{sid}"),
+    AUTO_APPROVE_SESSION("POST", "/v1/workspaces/{id}/sessions/{sid}/auto-approve"),
+    SUMMARIZE_SESSION("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/summarize"),
+    ADD_SESSION_NOTE("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/notes"),
     LIST_MESSAGES("GET", "/v1/workspaces/{id}/sessions/{sid}/messages"),
     GET_AGENT("GET", "/v1/workspaces/{id}/agent"),
     SEND_PROMPT("POST", "/v1/workspaces/{id}/agent"),
@@ -71,6 +75,27 @@ public enum class Route(public val method: String, public val template: String) 
     SET_PREFERRED_MODEL("POST", "/v1/workspaces/{id}/config/model"),
     SET_PROVIDER_KEY("POST", "/v1/workspaces/{id}/config/provider-key"),
     REFRESH_OAUTH("POST", "/v1/workspaces/{id}/config/refresh-oauth"),
+    SET_CONFIG_FIELD("POST", "/v1/workspaces/{id}/config/set"),
+    REMOVE_CONFIG_FIELD("POST", "/v1/workspaces/{id}/config/remove"),
+    IMPORT_COPILOT("POST", "/v1/workspaces/{id}/config/import-copilot"),
+    GET_PROVIDERS("GET", "/v1/workspaces/{id}/providers"),
+    UPDATE_AGENT("POST", "/v1/workspaces/{id}/agent/update"),
+    SET_PERMISSION_MODE("POST", "/v1/workspaces/{id}/permissions/mode"),
+    LIST_LSPS("GET", "/v1/workspaces/{id}/lsps"),
+    START_LSP("POST", "/v1/workspaces/{id}/lsps/start"),
+    STOP_LSPS("POST", "/v1/workspaces/{id}/lsps/stop"),
+    LIST_SKILLS("GET", "/v1/workspaces/{id}/skills"),
+    SKILLS_CONFIG_DISABLED("POST", "/v1/workspaces/{id}/skills/config-disabled"),
+    MCP_STATES("GET", "/v1/workspaces/{id}/mcp/states"),
+    MCP_PENDING_AUTH("GET", "/v1/workspaces/{id}/mcp/pending-auth"),
+    MCP_AUTH_URL("GET", "/v1/workspaces/{id}/mcp/auth-url"),
+    MCP_AUTH("POST", "/v1/workspaces/{id}/mcp/auth"),
+    MCP_START("POST", "/v1/workspaces/{id}/mcp/start"),
+    MCP_REFRESH_TOOLS("POST", "/v1/workspaces/{id}/mcp/refresh-tools"),
+    MCP_REFRESH_PROMPTS("POST", "/v1/workspaces/{id}/mcp/refresh-prompts"),
+    MCP_REFRESH_RESOURCES("POST", "/v1/workspaces/{id}/mcp/refresh-resources"),
+    MCP_DOCKER_ENABLE("POST", "/v1/workspaces/{id}/mcp/docker/enable"),
+    MCP_DOCKER_DISABLE("POST", "/v1/workspaces/{id}/mcp/docker/disable"),
     GET_AGENT_SESSION("GET", "/v1/workspaces/{id}/agent/sessions/{sid}"),
     CANCEL_RUN("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/cancel"),
     RUNNING_JOBS("GET", "/v1/workspaces/{id}/agent/sessions/{sid}/jobs/running"),
@@ -199,6 +224,32 @@ public class CrushApi(
         call(Route.DELETE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId))
     }
 
+    /** Renames the session: the server takes the whole session back, so the current one is fetched and sent with the new [title]. */
+    public suspend fun renameSession(workspaceId: String, sessionId: String, title: String): Session =
+        call(
+            Route.UPDATE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId),
+            body = json.encodeToString(Session.serializer(), getSession(workspaceId, sessionId).copy(title = title)),
+            serializer = Session.serializer(),
+        )
+
+    /** Turns on auto-approve for the session's permission prompts (there is no way back through the API). */
+    public suspend fun autoApproveSession(workspaceId: String, sessionId: String) {
+        call(Route.AUTO_APPROVE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId))
+    }
+
+    /** Summarizes the session (compacts its context). */
+    public suspend fun summarizeSession(workspaceId: String, sessionId: String) {
+        call(Route.SUMMARIZE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId))
+    }
+
+    /** Leaves a note the agent reads with the session's next prompt; it starts no run. */
+    public suspend fun addSessionNote(workspaceId: String, sessionId: String, text: String) {
+        call(
+            Route.ADD_SESSION_NOTE, mapOf("id" to workspaceId, "sid" to sessionId),
+            body = buildJsonObject { put("text", text) }.toString(),
+        )
+    }
+
     public suspend fun listMessages(workspaceId: String, sessionId: String): List<Message> =
         call(Route.LIST_MESSAGES, mapOf("id" to workspaceId, "sid" to sessionId), serializer = listSer())
 
@@ -253,6 +304,27 @@ public class CrushApi(
         )
     }
 
+    /**
+     * Selects the preferred [modelType] model with a full `config.SelectedModel` ([model], e.g. with
+     * reasoning effort and sampling options kept) in [scope], as the TUI's model dialog does.
+     */
+    public suspend fun setPreferredModel(workspaceId: String, scope: Int, modelType: String, model: JsonElement) {
+        call(
+            Route.SET_PREFERRED_MODEL, mapOf("id" to workspaceId),
+            body = buildJsonObject { put("scope", scope); put("model_type", modelType); put("model", model) }.toString(),
+        )
+    }
+
+    /** Stores a plain API key for [providerId] in [scope] (`SetProviderAPIKey` with a string, kind `string`). */
+    public suspend fun setProviderApiKey(workspaceId: String, scope: Int, providerId: String, apiKey: String) {
+        call(
+            Route.SET_PROVIDER_KEY, mapOf("id" to workspaceId),
+            body = buildJsonObject {
+                put("scope", scope); put("provider_id", providerId); put("kind", "string"); put("api_key", JsonPrimitive(apiKey))
+            }.toString(),
+        )
+    }
+
     /** Asks the server to refresh the stored OAuth token of [providerId] (`RefreshOAuthToken`). */
     public suspend fun refreshOAuthToken(workspaceId: String, providerId: String) {
         call(
@@ -263,6 +335,95 @@ public class CrushApi(
             }.toString(),
         )
     }
+
+    // ---- configuration (D39-D41) -----------------------------------------
+
+    /** The providers available to the workspace (catwalk providers incl. their models), as the server sends them. */
+    public suspend fun getProviders(workspaceId: String): JsonElement =
+        call(Route.GET_PROVIDERS, mapOf("id" to workspaceId), serializer = JsonElement.serializer())
+
+    /**
+     * Writes [value] at the dotted config path [key] of the config file for [scope]
+     * (`ConfigSetRequest`; the server uses sjson, so [key] must already be escaped, see `ConfigPath`).
+     * The server reloads its config afterwards.
+     */
+    public suspend fun setConfigField(workspaceId: String, scope: Int, key: String, value: JsonElement) {
+        call(
+            Route.SET_CONFIG_FIELD, mapOf("id" to workspaceId),
+            body = buildJsonObject { put("scope", scope); put("key", key); put("value", value) }.toString(),
+        )
+    }
+
+    /** Deletes the dotted config path [key] from the config file for [scope] (`ConfigRemoveRequest`). */
+    public suspend fun removeConfigField(workspaceId: String, scope: Int, key: String) {
+        call(
+            Route.REMOVE_CONFIG_FIELD, mapOf("id" to workspaceId),
+            body = buildJsonObject { put("scope", scope); put("key", key) }.toString(),
+        )
+    }
+
+    /** `ImportCopilot`: imports GitHub Copilot credentials found on the Crush machine; false when none. */
+    public suspend fun importCopilot(workspaceId: String): Boolean =
+        call(Route.IMPORT_COPILOT, mapOf("id" to workspaceId), serializer = dev.ilgax.crushmobile.api.model.ImportCopilotResponse.serializer()).success
+
+    /** Rebuilds the agent with the current config (`UpdateAgentModel`), e.g. after a model or provider change. */
+    public suspend fun updateAgent(workspaceId: String) { call(Route.UPDATE_AGENT, mapOf("id" to workspaceId)) }
+
+    /** Sets the runtime permission mode: `normal`, `yolo` or `sysadmin`. */
+    public suspend fun setPermissionMode(workspaceId: String, mode: String) {
+        call(Route.SET_PERMISSION_MODE, mapOf("id" to workspaceId), body = buildJsonObject { put("mode", mode) }.toString())
+    }
+
+    public suspend fun listLsps(workspaceId: String): Map<String, dev.ilgax.crushmobile.api.model.LSPClientInfo> =
+        call(Route.LIST_LSPS, mapOf("id" to workspaceId), serializer = mapSer())
+
+    /** Starts the language server that handles [path] (a file; Crush picks the server by file type). */
+    public suspend fun startLsp(workspaceId: String, path: String) {
+        call(Route.START_LSP, mapOf("id" to workspaceId), body = buildJsonObject { put("path", path) }.toString())
+    }
+
+    /** Stops every language server of the workspace (there is no per-server stop). */
+    public suspend fun stopLsps(workspaceId: String) { call(Route.STOP_LSPS, mapOf("id" to workspaceId)) }
+
+    public suspend fun listSkills(workspaceId: String): List<dev.ilgax.crushmobile.api.model.SkillInfo> =
+        call(Route.LIST_SKILLS, mapOf("id" to workspaceId), serializer = listSer())
+
+    /** Enables or disables a skill in the config (`options.disabled_skills`). */
+    public suspend fun setSkillConfigDisabled(workspaceId: String, name: String, disabled: Boolean) {
+        call(
+            Route.SKILLS_CONFIG_DISABLED, mapOf("id" to workspaceId),
+            body = buildJsonObject { put("name", name); put("disabled", disabled) }.toString(),
+        )
+    }
+
+    public suspend fun mcpStates(workspaceId: String): Map<String, dev.ilgax.crushmobile.api.model.MCPClientInfo> =
+        call(Route.MCP_STATES, mapOf("id" to workspaceId), serializer = mapSer())
+
+    public suspend fun mcpPendingAuth(workspaceId: String): List<dev.ilgax.crushmobile.api.model.MCPPendingAuthServer> =
+        call(Route.MCP_PENDING_AUTH, mapOf("id" to workspaceId), serializer = listSer())
+
+    /** The OAuth URL of a flow in progress for [name]; null when none. */
+    public suspend fun mcpAuthUrl(workspaceId: String, name: String): String? =
+        call(
+            Route.MCP_AUTH_URL, mapOf("id" to workspaceId), query = mapOf("name" to name),
+            serializer = dev.ilgax.crushmobile.api.model.MCPAuthResponse.serializer(),
+        ).authUrl?.takeIf { it.isNotEmpty() }
+
+    /** Runs the OAuth flow of [name]; blocks until it completes, so call it in a coroutine and poll [mcpAuthUrl]. */
+    public suspend fun mcpAuth(workspaceId: String, name: String) {
+        call(Route.MCP_AUTH, mapOf("id" to workspaceId), body = nameBody(name))
+    }
+
+    public suspend fun mcpStart(workspaceId: String, name: String) { call(Route.MCP_START, mapOf("id" to workspaceId), body = nameBody(name)) }
+    public suspend fun mcpRefreshTools(workspaceId: String, name: String) { call(Route.MCP_REFRESH_TOOLS, mapOf("id" to workspaceId), body = nameBody(name)) }
+    public suspend fun mcpRefreshPrompts(workspaceId: String, name: String) { call(Route.MCP_REFRESH_PROMPTS, mapOf("id" to workspaceId), body = nameBody(name)) }
+    public suspend fun mcpRefreshResources(workspaceId: String, name: String) { call(Route.MCP_REFRESH_RESOURCES, mapOf("id" to workspaceId), body = nameBody(name)) }
+    public suspend fun mcpDockerEnable(workspaceId: String) { call(Route.MCP_DOCKER_ENABLE, mapOf("id" to workspaceId)) }
+    public suspend fun mcpDockerDisable(workspaceId: String) { call(Route.MCP_DOCKER_DISABLE, mapOf("id" to workspaceId)) }
+
+    private fun nameBody(name: String) = buildJsonObject { put("name", name) }.toString()
+
+    private inline fun <reified K, reified V> mapSer(): KSerializer<Map<K, V>> = serializer()
 
     /**
      * Queues a prompt (server answers 202). Follow the run on the event stream and

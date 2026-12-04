@@ -6,7 +6,10 @@ import dev.ilgax.crushmobile.domain.profile.AuthKind
 import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
 import dev.ilgax.crushmobile.domain.profile.SecretStore
 import dev.ilgax.crushmobile.domain.profile.StoredPrivateKey
+import dev.ilgax.crushmobile.domain.settings.ConfigScope
 import dev.ilgax.crushmobile.theme.CrushThemes
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import dev.ilgax.crushmobile.transport.FileKeyIdentity
 import dev.ilgax.crushmobile.transport.InMemoryKnownHostsStore
 import dev.ilgax.crushmobile.transport.PasswordMode
@@ -114,6 +117,72 @@ class ServerConnectionE2ETest {
     )
 
     private fun connection(p: ConnectionProfile, d: ConnectionDeps) = ServerConnection(p, d, scope).also { conns += it }
+
+    @Test
+    fun `restart crush stops the server, starts a new one and the workspace can be reopened (D45)`() = runBlocking<Unit> {
+        val e = env()
+        val c = connection(profile(e), deps(e, Prompter()))
+        c.connect()
+        val ws = withTimeout(60_000) { c.openWorkspace(e.project.toString()) }
+        val before = pidOf(e)
+        assertNotNull(before)
+        assertEquals(listOf(ws.path), c.openPaths())
+
+        val paths = withTimeout(60_000) { c.restartServer() }
+        assertEquals(listOf(ws.path), paths)
+        assertTrue(c.openPaths().isEmpty(), "the old workspaces are closed")
+        assertInstanceOf(ConnectionState.Connected::class.java, c.state.value)
+        val after = pidOf(e)
+        assertNotNull(after)
+        assertTrue(before != after, "a new server process is running ($before -> $after)")
+        assertEquals(1, pidsOf(e).size, "no stray server is left")
+
+        val again = withTimeout(60_000) { c.openWorkspace(paths.single()) }
+        assertNotNull(again.workspace.value)
+    }
+
+    @Test
+    fun `the global config path comes from the server's own environment (D43)`() = runBlocking<Unit> {
+        val e = env()
+        val c = connection(profile(e), deps(e, Prompter()))
+        c.connect()
+        val loc = CrushServerLauncher(c.transport, e.socket.toString(), e.crushBin, emptyMap()).globalConfigLocation(c.socketPath!!)
+        assertEquals(e.home.resolve(".local/share/crush/crush.json").toString(), loc.path)
+        assertTrue(loc.fromServer)
+    }
+
+    @Test
+    fun `each scope's own file is read over ssh and the origin of a value is known (D43)`() = runBlocking<Unit> {
+        val e = env()
+        val c = connection(profile(e), deps(e, Prompter()))
+        c.connect()
+        val ws = withTimeout(60_000) { c.openWorkspace(e.project.toString()) }
+        val st = ws.settings
+        // nothing written yet: both files are missing, which reads as empty
+        st.reloadScopes()
+        assertTrue(st.scopeConfigs.value.values.all { it.isEmpty() })
+
+        st.setScope(ConfigScope.Global)
+        assertTrue(st.setRaw("options.debug", JsonPrimitive(true)))
+        st.setScope(ConfigScope.Project)
+        assertTrue(st.setRaw("options.tui.compact_mode", JsonPrimitive(true)))
+
+        val global = st.scopeConfigs.value.getValue(ConfigScope.Global)
+        val project = st.scopeConfigs.value.getValue(ConfigScope.Project)
+        assertEquals(JsonPrimitive(true), (global["options"] as JsonObject)["debug"])
+        assertNull((global["options"] as JsonObject)["tui"], "the global file holds only its own entries")
+        assertNull((project["options"] as JsonObject)["debug"], "the project file holds only its own entries")
+        assertEquals(ConfigScope.Global, st.origin("options.debug"))
+        assertEquals(ConfigScope.Project, st.origin("options.tui.compact_mode"))
+        assertNull(st.origin("options.disable_metrics"))
+        assertTrue(Files.exists(e.home.resolve(".local/share/crush/crush.json")), "the global file is where it was resolved")
+        assertTrue(st.globalVerified)
+    }
+
+    private fun pidsOf(e: Env): List<String> =
+        ProcessBuilder("pgrep", "-f", "server --host unix://${e.socket}").start().inputStream.bufferedReader().readLines().filter { it.isNotBlank() }
+
+    private fun pidOf(e: Env): String? = pidsOf(e).firstOrNull()
 
     @Test
     fun `starts crush over ssh, opens a workspace and chats state is reachable`() = runBlocking<Unit> {

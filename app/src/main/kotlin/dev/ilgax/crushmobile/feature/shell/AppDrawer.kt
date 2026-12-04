@@ -1,7 +1,9 @@
 package dev.ilgax.crushmobile.feature.shell
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ilgax.crushmobile.api.model.Session
 import dev.ilgax.crushmobile.domain.connection.ConnectionState
 import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
+import dev.ilgax.crushmobile.domain.profile.FolderLabels
 import dev.ilgax.crushmobile.domain.profile.ProfileKind
 import dev.ilgax.crushmobile.ui.components.SectionLabel
 import dev.ilgax.crushmobile.ui.components.StatusDot
@@ -62,6 +65,7 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
     val sessionId by vm.sessionId.collectAsStateWithLifecycle()
     var openFolderDialog by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ConnectionProfile?>(null) }
+    var connectOffer by remember { mutableStateOf<ConnectionProfile?>(null) }
 
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxSize()) {
@@ -89,6 +93,7 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
                         onTermuxSetup = { vm.navigate(Screen.TermuxSetup); closeDrawer() },
                         onDisconnect = { vm.disconnect(p.id) },
                         onDelete = { deleting = p },
+                        onCrushSettings = { if (state is ConnectionState.Connected) { vm.openCrushSettings(p.id); closeDrawer() } else connectOffer = p },
                     )
                     if (p.id == selected && state is ConnectionState.Connected) {
                         WorkspaceList(
@@ -114,6 +119,15 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
 
     if (openFolderDialog) {
         OpenFolderDialog(initial = vm.defaultFolder.value, onDismiss = { openFolderDialog = false }, onOpen = { vm.openWorkspace(it); openFolderDialog = false; closeDrawer() })
+    }
+    connectOffer?.let { p ->
+        AlertDialog(
+            onDismissRequest = { connectOffer = null },
+            title = { Text("Connect to ${p.name}?") },
+            text = { Text("Crush settings need a connected server. Connect now and open them?") },
+            confirmButton = { TextButton({ connectOffer = null; vm.openCrushSettings(p.id); closeDrawer() }) { Text("Connect") } },
+            dismissButton = { TextButton({ connectOffer = null }) { Text("Cancel") } },
+        )
     }
     deleting?.let { p ->
         AlertDialog(
@@ -148,6 +162,7 @@ private fun ConnectionRow(
     onTermuxSetup: () -> Unit,
     onDisconnect: () -> Unit,
     onDelete: () -> Unit,
+    onCrushSettings: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val dot = when (state) {
@@ -176,6 +191,7 @@ private fun ConnectionRow(
             Icon(Icons.Filled.MoreVert, "More")
             DropdownMenu(menu, { menu = false }) {
                 if (p.kind == ProfileKind.LocalTermux) DropdownMenuItem({ Text("Termux setup") }, { menu = false; onTermuxSetup() })
+                DropdownMenuItem({ Text("Crush settings") }, { menu = false; onCrushSettings() })
                 DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
                 if (state is ConnectionState.Connected) DropdownMenuItem({ Text("Disconnect") }, { menu = false; onDisconnect() })
                 DropdownMenuItem({ Text("Delete") }, { menu = false; onDelete() })
@@ -184,20 +200,37 @@ private fun ConnectionRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WorkspaceList(p: ConnectionProfile, workspace: WorkspaceUi?, vm: AppViewModel, closeDrawer: () -> Unit, onOpenFolder: () -> Unit) {
     val recents = vm.profiles.collectAsStateWithLifecycle().value.firstOrNull { it.id == p.id }?.recentWorkspaces.orEmpty()
     Column(Modifier.padding(start = 28.dp)) {
         SectionLabel("Folders")
+        val labels = remember(recents) { FolderLabels.of(recents) }
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         recents.forEach { path ->
             val sel = workspace?.path == path
-            Text(
-                path, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+            var menu by remember { mutableStateOf(false) }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
                     .background(if (sel) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
-                    .clickable { vm.openWorkspace(path); closeDrawer() }.padding(horizontal = 12.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+                    .combinedClickable(onClick = { vm.openWorkspace(path); closeDrawer() }, onLongClick = { menu = true })
+                    .padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    labels[path] ?: path, Modifier.weight(1f).padding(vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                IconButton({ menu = true }, Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.MoreVert, "Folder menu", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Project settings") }, { menu = false; vm.openProjectSettings(path); closeDrawer() })
+                        DropdownMenuItem({ Text("Copy path") }, { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(path)) })
+                    }
+                }
+            }
         }
         TextButton(onOpenFolder, Modifier.padding(horizontal = 4.dp)) { Text("Open folder…") }
     }
@@ -208,7 +241,12 @@ private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppView
     val sessions by open.session.sessions.collectAsStateWithLifecycle()
     Column(Modifier.padding(start = 28.dp)) {
         SectionLabel("Sessions")
-        sessions.forEach { s -> SessionRow(s, s.id == selectedId, onClick = { vm.selectSession(s.id); closeDrawer() }, onDelete = { vm.deleteSession(s.id) }) }
+        var confirm by remember { mutableStateOf<Session?>(null) }
+        val server = vm.selectedProfile.collectAsStateWithLifecycle().value?.name.orEmpty()
+        sessions.forEach { s -> SessionRow(s, s.id == selectedId, onClick = { vm.selectSession(s.id); closeDrawer() }, onSettings = { vm.openSessionSettings(s.id); closeDrawer() }, onDelete = { confirm = s }) }
+        confirm?.let { s ->
+            ConfirmDeleteSessionDialog(s.title, server, onConfirm = { vm.deleteSession(s.id); confirm = null }, onDismiss = { confirm = null })
+        }
         if (sessions.isEmpty()) {
             Text("No sessions yet", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -219,7 +257,8 @@ private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppView
 }
 
 @Composable
-private fun SessionRow(s: Session, selected: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun SessionRow(s: Session, selected: Boolean, onClick: () -> Unit, onSettings: () -> Unit, onDelete: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
             .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
@@ -231,7 +270,13 @@ private fun SessionRow(s: Session, selected: Boolean, onClick: () -> Unit, onDel
             s.title.ifBlank { "New session" }, Modifier.weight(1f).padding(vertical = 10.dp),
             style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        IconButton(onDelete, Modifier.size(36.dp)) { Icon(Icons.Filled.Delete, "Delete session", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline) }
+        IconButton({ menu = true }, Modifier.size(36.dp)) {
+            Icon(Icons.Filled.MoreVert, "Session menu", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Session settings") }, { menu = false; onSettings() })
+                DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete() })
+            }
+        }
     }
 }
 
@@ -249,6 +294,17 @@ private fun OpenFolderDialog(initial: String, onDismiss: () -> Unit, onOpen: (St
             }
         },
         confirmButton = { TextButton({ onOpen(path) }, enabled = path.isNotBlank()) { Text("Open") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The "Are you sure?" before a session is deleted (D47), shared by the drawer menu and the session settings. */
+@Composable
+fun ConfirmDeleteSessionDialog(title: String, server: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text("Are you sure?") },
+        text = { Text("Delete session \"${title.ifBlank { "New session" }}\"? Its messages are removed from Crush on $server. This can't be undone.") },
+        confirmButton = { TextButton(onConfirm) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }

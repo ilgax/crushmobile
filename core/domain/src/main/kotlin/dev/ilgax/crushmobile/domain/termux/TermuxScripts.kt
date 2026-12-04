@@ -211,6 +211,31 @@ public object TermuxScripts {
         printf '%s\n' "$$SETUP_VERSION" > "$APP/setup.version"
     """.trimIndent()
 
+    /**
+     * "Restart Crush" on the phone (D45): stops the `crush server` recorded in `server.pid` and any other
+     * live one of our socket, removes the socket, then runs [startServices], which starts a fresh server.
+     */
+    public val restartServer: String = $$"""
+        APP="$HOME/.crush-mobile"
+        SOCK="$APP/crush.sock"
+        alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+        stop_pid() {
+          p="$1"
+          alive "$p" || return 0
+          if [ -r "/proc/$p/cmdline" ] && ! tr '\0' ' ' < "/proc/$p/cmdline" | grep -q crush; then return 0; fi
+          kill "$p" 2>/dev/null || true
+          i=0; while alive "$p" && [ $i -lt 25 ]; do sleep 0.2; i=$((i + 1)); done
+          if alive "$p"; then kill -9 "$p" 2>/dev/null || true; fi
+        }
+        stop_pid "$(cat "$APP/server.pid" 2>/dev/null || true)"
+        for f in /proc/[0-9]*/cmdline; do
+          pid=${f#/proc/}; pid=${pid%/cmdline}
+          cmd="$(tr '\0' ' ' < "$f" 2>/dev/null)" || continue
+          case "$cmd" in *"server --host unix://$SOCK"*) stop_pid "$pid";; esac
+        done
+        rm -f "$SOCK"
+    """.trimIndent() + "\n" + startServices
+
     /** The sshd host key (`hostkey=<type> <base64>`) that [writeSshConfig] prints, as a known-hosts entry. */
     public fun parseHostKey(stdout: String): StoredHostKey? {
         val line = stdout.lineSequence().firstOrNull { it.startsWith("hostkey=") }?.removePrefix("hostkey=")?.trim() ?: return null

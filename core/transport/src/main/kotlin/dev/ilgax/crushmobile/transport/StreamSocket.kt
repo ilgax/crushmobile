@@ -2,6 +2,7 @@ package dev.ilgax.crushmobile.transport
 
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -136,18 +137,22 @@ internal class PumpedInputStream(
     private var pos = 0
     private var terminal: Item? = null
     @Volatile private var closed = false
+    // The queue is unbounded: offer never blocks and never throws InterruptedException, so close() interrupting
+    // this thread cannot make the cleanup below fail. Nothing escapes the Runnable (it would kill the app).
     private val thread = Thread({
         val buf = ByteArray(16 * 1024)
         try {
             while (true) {
                 val n = source.read(buf)
-                if (n < 0) { queue.put(Eof); return@Thread }
-                if (n > 0) queue.put(Data(buf.copyOf(n)))
+                if (n < 0) { queue.offer(Eof); return@Thread }
+                if (n > 0) queue.offer(Data(buf.copyOf(n)))
             }
+        } catch (e: InterruptedException) {
+            queue.offer(if (closed) Eof else Failure(InterruptedIOException("Stream pump interrupted")))
         } catch (e: IOException) {
-            queue.put(if (closed) Eof else Failure(e))
+            queue.offer(if (closed) Eof else Failure(e))
         } catch (e: Throwable) {
-            queue.put(Failure(IOException(e)))
+            queue.offer(if (closed) Eof else Failure(IOException(e)))
         }
     }, "crush-stream-pump").apply { isDaemon = true; start() }
 

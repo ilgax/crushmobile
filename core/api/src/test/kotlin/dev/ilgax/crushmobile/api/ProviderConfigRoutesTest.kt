@@ -53,4 +53,23 @@ class ProviderConfigRoutesTest {
         assertEquals("/v1/workspaces/w1/config/refresh-oauth", seen[1].first)
         assertEquals("hyper", CrushJson.parseToJsonElement(seen[1].second).jsonObject["provider_id"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun `config set and remove carry scope key and value`() = runBlocking {
+        api.setConfigField("w1", 1, ConfigPath.bind("options.tui.*", "x"), kotlinx.serialization.json.JsonPrimitive(true))
+        api.removeConfigField("w1", 0, "options.debug")
+        assertEquals("/v1/workspaces/w1/config/set", seen[0].first)
+        val set = CrushJson.parseToJsonElement(seen[0].second).jsonObject
+        assertEquals("1", set["scope"]!!.jsonPrimitive.content)
+        assertEquals("options.tui.x", set["key"]!!.jsonPrimitive.content)
+        assertEquals("true", set["value"]!!.jsonPrimitive.content)
+        assertEquals("/v1/workspaces/w1/config/remove", seen[1].first)
+        assertEquals("options.debug", CrushJson.parseToJsonElement(seen[1].second).jsonObject["key"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `config path escapes map keys`() {
+        assertEquals("providers.my\\.prov.base_url", ConfigPath.bind("providers.*.base_url", "my.prov"))
+        assertEquals("mcp.a\\*b.args", ConfigPath.of("mcp", "a*b", "args"))
+    }
 }
