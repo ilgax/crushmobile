@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ilgax.crushmobile.domain.connection.ConnectionFailure
@@ -108,8 +109,8 @@ fun MainScreen(vm: AppViewModel) {
                     actions = {
                         if (profile != null && connState is ConnectionState.Connected) {
                             SingleChoiceSegmentedButtonRow(Modifier.padding(end = 12.dp).width(168.dp)) {
-                                SegmentedButton(tab == Tab.Chat, { vm.selectTab(Tab.Chat) }, SegmentedButtonDefaults.itemShape(0, 2), label = { Text("Chat") })
-                                SegmentedButton(tab == Tab.Terminal, { vm.selectTab(Tab.Terminal) }, SegmentedButtonDefaults.itemShape(1, 2), label = { Text("Terminal") })
+                                SegmentedButton(tab == Tab.Chat, { vm.selectTab(Tab.Chat) }, SegmentedButtonDefaults.itemShape(0, 2), icon = {}, label = { SegmentLabel("Chat") })
+                                SegmentedButton(tab == Tab.Terminal, { vm.selectTab(Tab.Terminal) }, SegmentedButtonDefaults.itemShape(1, 2), icon = {}, label = { SegmentLabel("Terminal") })
                             }
                         }
                     },
@@ -177,6 +178,7 @@ private fun ConnectedChat(
     sessionId: String?,
 ) {
     val sessionLoading by vm.sessionLoading.collectAsStateWithLifecycle()
+    val hyperSignIn by vm.hyperSignIn.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         cs.versionWarning?.let {
             dev.ilgax.crushmobile.ui.components.Banner(
@@ -199,8 +201,15 @@ private fun ConnectedChat(
                 else -> ChatScreen(
                     chat = chat, workspace = workspace.session,
                     onOpenTerminal = { vm.selectTab(Tab.Terminal) }, onRetryAgent = vm::retryAgent,
+                    hyperSignIn = hyperSignIn, onUsePrism = vm::startHyperSignIn, onCloseSignIn = vm::closeHyperSignIn,
                 )
             }
         }
     }
+}
+
+/** Label of a Chat/Terminal segment: selection shows by colour only (D38), so no tick and no icon slot. */
+@Composable
+private fun SegmentLabel(text: String) {
+    Text(text, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 }

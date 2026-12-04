@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ilgax.crushmobile.domain.chat.ChatController
 import dev.ilgax.crushmobile.domain.chat.ChatItem
 import dev.ilgax.crushmobile.domain.chat.ChatItems
+import dev.ilgax.crushmobile.domain.hyper.HyperSignIn
 import dev.ilgax.crushmobile.domain.workspace.WorkspaceSession
 import dev.ilgax.crushmobile.ui.components.Banner
 import dev.ilgax.crushmobile.ui.components.BannerKind
@@ -65,6 +66,9 @@ fun ChatScreen(
     workspace: WorkspaceSession,
     onOpenTerminal: () -> Unit,
     onRetryAgent: () -> Unit,
+    hyperSignIn: HyperSignIn?,
+    onUsePrism: () -> Unit,
+    onCloseSignIn: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val state by chat.state.collectAsStateWithLifecycle()
@@ -90,7 +94,7 @@ fun ChatScreen(
         state.error?.let {
             Banner(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = BannerKind.Error, onDismiss = chat::clearError)
         }
-        agentError?.let { AgentNotReady(it.message.orEmpty(), onRetryAgent, onOpenTerminal) }
+        agentError?.let { AgentNotReady(it.message.orEmpty(), onRetryAgent, onOpenTerminal, onUsePrism) }
         Composer(
             busy = state.busy, enabled = agentError == null,
             model = state.model?.let { listOfNotNull(it.name, it.provider).joinToString(" · ") },
@@ -99,6 +103,7 @@ fun ChatScreen(
         )
     }
 
+    hyperSignIn?.let { HyperSignInSheet(it, onClose = onCloseSignIn) }
     state.permissions.firstOrNull()?.let { PermissionSheet(it, onAnswer = { a -> chat.grant(it, a) }) }
     state.question?.let { q ->
         QuestionSheet(q, onSubmit = chat::answerQuestions, onDismiss = chat::dismissQuestions)
@@ -135,7 +140,7 @@ private fun MessageList(items: List<ChatItem>, streaming: Boolean) {
 }
 
 @Composable
-private fun AgentNotReady(message: String, onRetry: () -> Unit, onTerminal: () -> Unit) {
+private fun AgentNotReady(message: String, onRetry: () -> Unit, onTerminal: () -> Unit, onUsePrism: () -> Unit) {
     val missing = message.contains("configuration is missing", ignoreCase = true)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
@@ -144,12 +149,17 @@ private fun AgentNotReady(message: String, onRetry: () -> Unit, onTerminal: () -
     ) {
         Text(if (missing) "Crush has no model provider yet" else "The agent is not ready", style = MaterialTheme.typography.titleSmall)
         Text(
-            if (missing) "Configure a provider on the machine running Crush (run crush in the terminal and sign in or add an API key), then retry."
+            if (missing) "Sign in to Charm Hyper to use Prism, or configure a provider in the terminal (sign in or add an API key) and retry."
             else message.ifBlank { "The agent could not start." },
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (missing) Button(onUsePrism, Modifier.fillMaxWidth()) { Text("Use Prism (Charm Hyper)") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onRetry) { Text("Retry") }
+            if (missing) {
+                OutlinedButton(onRetry) { Text("Retry") }
+            } else {
+                Button(onRetry) { Text("Retry") }
+            }
             OutlinedButton(onTerminal) { Text("Open terminal") }
         }
     }

@@ -34,6 +34,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import android.content.Context
+import android.os.Build
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.ilgax.crushmobile.domain.hyper.HyperAuthClient
+import dev.ilgax.crushmobile.domain.hyper.HyperSignIn
+import okhttp3.OkHttpClient
+import java.util.UUID
 import javax.inject.Inject
 
 /** Which full screen is showing; [Main] is the chat/terminal area. */
@@ -65,6 +72,7 @@ class AppViewModel @Inject constructor(
     private val folderSettings: FolderSettings,
     private val knownHosts: KnownHostsStore,
     val prompts: PromptBridge,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
     val profiles: StateFlow<List<ConnectionProfile>> =
         repo.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -329,10 +337,30 @@ class AppViewModel @Inject constructor(
         }
     }
 
+    private val _hyperSignIn = MutableStateFlow<HyperSignIn?>(null)
+
+    /** The running "Use Prism (Charm Hyper)" sign-in, shown as a sheet over the chat (D37). */
+    val hyperSignIn: StateFlow<HyperSignIn?> = _hyperSignIn.asStateFlow()
+
+    fun startHyperSignIn() {
+        val ws = openSession() ?: return
+        _hyperSignIn.value?.cancel()
+        // Hyper is reached from the phone; only the resulting credential goes to the Crush server.
+        val prefs = appContext.getSharedPreferences("hyper", Context.MODE_PRIVATE)
+        val id = prefs.getString("client_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("client_id", it).apply() }
+        val auth = HyperAuthClient(OkHttpClient(), "Crush (${Build.MODEL})", id)
+        _hyperSignIn.value = HyperSignIn(auth, ws, viewModelScope).also { it.start() }
+    }
+
+    fun closeHyperSignIn() {
+        _hyperSignIn.value?.cancel()
+        _hyperSignIn.value = null
+    }
+
     fun retryAgent() {
         val ws = openSession() ?: return
         viewModelScope.launch { ws.retryAgentInit() }
     }
 
-    override fun onCleared() { _chat.value?.stop() }
+    override fun onCleared() { _chat.value?.stop(); _hyperSignIn.value?.cancel() }
 }

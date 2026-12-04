@@ -22,12 +22,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.serializer
 import okhttp3.Call
 import okhttp3.Callback
@@ -66,6 +68,9 @@ public enum class Route(public val method: String, public val template: String) 
     GET_AGENT("GET", "/v1/workspaces/{id}/agent"),
     SEND_PROMPT("POST", "/v1/workspaces/{id}/agent"),
     INIT_AGENT("POST", "/v1/workspaces/{id}/agent/init"),
+    SET_PREFERRED_MODEL("POST", "/v1/workspaces/{id}/config/model"),
+    SET_PROVIDER_KEY("POST", "/v1/workspaces/{id}/config/provider-key"),
+    REFRESH_OAUTH("POST", "/v1/workspaces/{id}/config/refresh-oauth"),
     GET_AGENT_SESSION("GET", "/v1/workspaces/{id}/agent/sessions/{sid}"),
     CANCEL_RUN("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/cancel"),
     RUNNING_JOBS("GET", "/v1/workspaces/{id}/agent/sessions/{sid}/jobs/running"),
@@ -92,6 +97,9 @@ public object PermissionAction {
  * this name, so it must equal `TRANSPORT_HOST` (`:core:transport`).
  */
 public const val API_HOST: String = "crush"
+
+/** `config.ScopeGlobal` on the wire (an int in v0.105.0): the data config, where the TUI saves sign-ins. */
+private const val CONFIG_SCOPE_GLOBAL: Int = 0
 
 /**
  * Suspending REST client for the Crush server API (`/v1`). [client] decides how
@@ -209,6 +217,50 @@ public class CrushApi(
         call(
             Route.INIT_AGENT, mapOf("id" to workspaceId),
             body = buildJsonObject { put("interactive", interactive) }.toString(),
+        )
+    }
+
+    /**
+     * Stores an OAuth credential for [providerId] the way the TUI does
+     * (`Workspace.SetProviderAPIKey(config.ScopeGlobal, id, *oauth.Token)`): the request kind is
+     * `oauth` and [token] is the `oauth.Token` JSON. The server writes `providers.<id>.oauth` and
+     * `providers.<id>.api_key` into the global config on the machine running Crush.
+     */
+    public suspend fun setProviderOAuthToken(workspaceId: String, providerId: String, token: JsonElement) {
+        call(
+            Route.SET_PROVIDER_KEY, mapOf("id" to workspaceId),
+            body = buildJsonObject {
+                put("scope", CONFIG_SCOPE_GLOBAL)
+                put("provider_id", providerId)
+                put("kind", "oauth")
+                put("api_key", token)
+            }.toString(),
+        )
+    }
+
+    /** Selects the preferred [modelType] (`large` or `small`) model in the global config (`UpdatePreferredModel`). */
+    public suspend fun setPreferredModel(workspaceId: String, modelType: String, provider: String, model: String) {
+        call(
+            Route.SET_PREFERRED_MODEL, mapOf("id" to workspaceId),
+            body = buildJsonObject {
+                put("scope", CONFIG_SCOPE_GLOBAL)
+                put("model_type", modelType)
+                putJsonObject("model") {
+                    put("model", model)
+                    put("provider", provider)
+                }
+            }.toString(),
+        )
+    }
+
+    /** Asks the server to refresh the stored OAuth token of [providerId] (`RefreshOAuthToken`). */
+    public suspend fun refreshOAuthToken(workspaceId: String, providerId: String) {
+        call(
+            Route.REFRESH_OAUTH, mapOf("id" to workspaceId),
+            body = buildJsonObject {
+                put("scope", CONFIG_SCOPE_GLOBAL)
+                put("provider_id", providerId)
+            }.toString(),
         )
     }
 

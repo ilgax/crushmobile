@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.io.IOException
 
 /**
@@ -46,6 +47,23 @@ public class WorkspaceSession internal constructor(
         } catch (e: IOException) {
             _agentError.value = e
         }
+    }
+
+    /**
+     * Stores Hyper's OAuth [token] on the machine running Crush and selects Prism, mirroring the
+     * TUI's sign-in (`oauth.go` saveCredential, then `handleSelectModel`/`saveModelPick`): the
+     * credential goes through `config/provider-key` (kind oauth, global scope), the large model
+     * becomes `hyper/prism`, the small one `hyper/prism-flash` unless already chosen, and the
+     * agent is initialised. Throws if the agent still does not start.
+     */
+    public suspend fun useHyperToken(token: JsonElement) {
+        connection.withWorkspace { api.setProviderOAuthToken(it, HYPER_PROVIDER_ID, token) }
+        refreshConfig()
+        connection.withWorkspace { api.setPreferredModel(it, "large", HYPER_PROVIDER_ID, PRISM_MODEL_ID) }
+        val hasSmall = (_config.value as? JsonObject)?.get("models")?.let { (it as? JsonObject)?.containsKey("small") } == true
+        if (!hasSmall) connection.withWorkspace { api.setPreferredModel(it, "small", HYPER_PROVIDER_ID, PRISM_FLASH_MODEL_ID) }
+        retryAgentInit()
+        _agentError.value?.let { throw it }
     }
 
     private val _config = MutableStateFlow<JsonElement?>(null)
@@ -140,3 +158,8 @@ public class WorkspaceSession internal constructor(
         connection.close()
     }
 }
+
+/** Crush's Hyper provider id (`hyper.Name`) and its embedded catalog defaults (`provider.json`). */
+internal const val HYPER_PROVIDER_ID: String = "hyper"
+internal const val PRISM_MODEL_ID: String = "prism"
+internal const val PRISM_FLASH_MODEL_ID: String = "prism-flash"
