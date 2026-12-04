@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Crush API is plain HTTP, but only inside an SSH channel to a unix socket on the server: the
+  host name below is a placeholder that is never resolved and no packet leaves the app unencrypted.
+  Android would otherwise refuse the cleartext URL before the socket factory is asked for a socket.
+  Keep this in sync with API_HOST (:core:api) and TRANSPORT_HOST (:core:transport).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">crush</domain>
+    </domain-config>
+</network-security-config>

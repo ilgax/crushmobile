@@ -28,7 +28,7 @@ import java.io.IOException
  */
 public class CrushEvents(
     client: OkHttpClient,
-    private val baseUrl: HttpUrl = "http://crush".toHttpUrl(),
+    private val baseUrl: HttpUrl = "http://$API_HOST".toHttpUrl(),
     private val json: Json = CrushJson,
 ) {
     private val api = CrushApi(client, baseUrl, json)

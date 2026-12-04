@@ -22,6 +22,12 @@ public interface KnownHostsStore {
 
     /** Remembers [key] for [hostSpec]. */
     public fun add(hostSpec: String, key: StoredHostKey)
+
+    /** Forgets every key of [hostSpec] (the deliberate step after a [HostKeyChangedException]). */
+    public fun remove(hostSpec: String)
+
+    /** Every remembered host spec with its keys, for a settings screen. */
+    public fun all(): Map<String, List<StoredHostKey>>
 }
 
 /** Parses OpenSSH `known_hosts` lines into (hostSpec, key). Shared by the stores. */
@@ -51,6 +57,12 @@ public class InMemoryKnownHostsStore(initial: String = "") : KnownHostsStore {
 
     @Synchronized
     override fun add(hostSpec: String, key: StoredHostKey) { entries += hostSpec to key }
+
+    @Synchronized
+    override fun remove(hostSpec: String) { entries.removeAll { it.first == hostSpec } }
+
+    @Synchronized
+    override fun all(): Map<String, List<StoredHostKey>> = entries.groupBy({ it.first }, { it.second })
 }
 
 /**
@@ -74,6 +86,27 @@ public class FileKnownHostsStore(private val path: Path) : KnownHostsStore {
             Files.readAllBytes(path).last() != '\n'.code.toByte()
         val line = (if (needsNewline) "\n" else "") + KnownHostsFormat.format(hostSpec, key) + "\n"
         Files.writeString(path, line, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+    }
+
+    @Synchronized
+    override fun all(): Map<String, List<StoredHostKey>> {
+        if (!Files.exists(path)) return emptyMap()
+        return KnownHostsFormat.parse(Files.readString(path)).groupBy({ it.first }, { it.second })
+    }
+
+    /** Drops [hostSpec] from every line that names it; lines we do not understand are kept untouched. */
+    @Synchronized
+    override fun remove(hostSpec: String) {
+        if (!Files.exists(path)) return
+        val kept = Files.readString(path).lines().mapNotNull { line ->
+            val f = line.trim().split(Regex("\\s+"), limit = 2)
+            if (line.isBlank() || line.trim().startsWith("#") || line.trim().startsWith("@") || line.trim().startsWith("|") || f.size < 2) return@mapNotNull line
+            val hosts = f[0].split(',')
+            if (hostSpec !in hosts) return@mapNotNull line
+            val rest = hosts - hostSpec
+            if (rest.isEmpty()) null else rest.joinToString(",") + " " + f[1]
+        }
+        Files.writeString(path, kept.joinToString("\n").trimEnd('\n') + if (kept.any { it.isNotBlank() }) "\n" else "")
     }
 }
 

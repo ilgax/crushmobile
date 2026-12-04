@@ -35,6 +35,11 @@ class SshdHarness private constructor(private val dir: Path, val port: Int, priv
 
     fun identity(): SshIdentity = FileKeyIdentity(clientKey)
 
+    /** Authorizes one more public key (an `authorized_keys` line) for login. */
+    fun authorize(publicKeyLine: String) {
+        Files.writeString(dir.resolve("authorized_keys"), publicKeyLine + "\n", java.nio.file.StandardOpenOption.APPEND)
+    }
+
     /** A valid private key that sshd does not know. */
     fun unauthorizedIdentity(): SshIdentity {
         val f = dir.resolve("other_ed25519")

@@ -1,0 +1,56 @@
+package dev.ilgax.crushmobile.feature.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.ilgax.crushmobile.domain.chat.Diff
+import dev.ilgax.crushmobile.domain.chat.DiffLine
+import dev.ilgax.crushmobile.ui.theme.CodeStyle
+import dev.ilgax.crushmobile.ui.theme.crush
+
+/** Unified-style diff with a line-number gutter, colored from the Crush diff palette. */
+@Composable
+fun DiffView(diff: Diff, modifier: Modifier = Modifier, maxHeight: androidx.compose.ui.unit.Dp = 320.dp) {
+    val c = MaterialTheme.crush
+    val h = rememberScrollState()
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.codeBg).heightIn(max = maxHeight)
+            .verticalScroll(rememberScrollState()).horizontalScroll(h),
+    ) {
+        diff.lines.forEach { l ->
+            val (bg, gutter, fg, mark) = when (l.kind) {
+                DiffLine.Kind.Added -> Quad(c.diffAddBg, c.diffAddGutter, c.diffAddFg, "+")
+                DiffLine.Kind.Removed -> Quad(c.diffDelBg, c.diffDelGutter, c.diffDelFg, "-")
+                DiffLine.Kind.Hunk -> Quad(Color.Transparent, Color.Transparent, MaterialTheme.colorScheme.outline, " ")
+                DiffLine.Kind.Context -> Quad(Color.Transparent, Color.Transparent, MaterialTheme.colorScheme.onSurfaceVariant, " ")
+            }
+            Row(Modifier.background(bg)) {
+                Text(
+                    ((l.newNo ?: l.oldNo)?.toString() ?: "").padStart(4), Modifier.background(gutter).padding(horizontal = 6.dp),
+                    style = CodeStyle, color = fg.copy(alpha = 0.8f), maxLines = 1,
+                )
+                Text(mark, Modifier.padding(start = 6.dp), style = CodeStyle, color = fg)
+                Text(l.text.ifEmpty { " " }, Modifier.padding(start = 4.dp, end = 12.dp), style = CodeStyle, color = if (l.kind == DiffLine.Kind.Hunk || l.kind == DiffLine.Kind.Context) MaterialTheme.colorScheme.onSurface else fg, softWrap = false, overflow = TextOverflow.Clip)
+            }
+        }
+    }
+}
+
+private data class Quad(val bg: Color, val gutter: Color, val fg: Color, val mark: String)

@@ -29,6 +29,9 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
+compose-material-icons-core = { module = "androidx.compose.material:material-icons-core" }
+termux-terminal-view = { module = "com.github.termux.termux-app:terminal-view", version.ref = "termuxApp" }
+termux-terminal-emulator = { module = "com.github.termux.termux-app:terminal-emulator", version.ref = "termuxApp" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }

@@ -1,0 +1,74 @@
+package dev.ilgax.crushmobile.domain.chat
+
+import dev.ilgax.crushmobile.api.CrushEvent
+import dev.ilgax.crushmobile.api.EventAction
+import dev.ilgax.crushmobile.api.model.Message
+import dev.ilgax.crushmobile.api.model.PermissionRequest
+import dev.ilgax.crushmobile.api.model.QuestionRequest
+import dev.ilgax.crushmobile.api.model.Session
+
+/** The model a session runs on, for display. */
+public data class ModelInfo(val name: String, val provider: String?)
+
+/** Everything the chat screen shows about one session. */
+public data class ChatState(
+    val sessionId: String,
+    val loaded: Boolean = false,
+    val loadError: String? = null,
+    /** Ordered by creation time. Messages are replaced by id, never appended to. */
+    val messages: List<Message> = emptyList(),
+    /** Live output of running tool calls (display only), by tool call id. */
+    val toolOutput: Map<String, String> = emptyMap(),
+    val busy: Boolean = false,
+    /** Permission prompts waiting for an answer, oldest first. */
+    val permissions: List<PermissionRequest> = emptyList(),
+    val question: QuestionRequest? = null,
+    /** Error of the last run (or a transient notice), shown inline. */
+    val error: String? = null,
+    val session: Session? = null,
+    val model: ModelInfo? = null,
+)
+
+/** Folds server events into a [ChatState]. Pure, so it is unit-tested without a server. */
+public object ChatReducer {
+    public fun reduce(s: ChatState, e: CrushEvent): ChatState = when (e) {
+        is CrushEvent.MessageChanged -> if (e.message.sessionId != s.sessionId) s else when (e.action) {
+            EventAction.Deleted -> s.copy(messages = s.messages.filter { it.id != e.message.id })
+            else -> s.copy(messages = upsert(s.messages, e.message))
+        }
+        is CrushEvent.ToolProgressed ->
+            if (e.progress.sessionId != s.sessionId) s else s.copy(toolOutput = s.toolOutput + (e.progress.toolCallId to e.progress.output))
+        is CrushEvent.SessionChanged ->
+            if (e.session.id != s.sessionId) s else s.copy(session = e.session, busy = e.session.isBusy)
+        is CrushEvent.RunCompleted ->
+            if (e.run.sessionId != s.sessionId) s
+            else s.copy(busy = false, error = e.run.error?.takeIf { it.isNotBlank() }, toolOutput = emptyMap())
+        is CrushEvent.AgentNotice ->
+            if (e.event.type == "error" && (e.event.message.sessionId == s.sessionId || e.event.message.sessionId.isEmpty()))
+                s.copy(error = e.event.error?.takeIf { it.isNotBlank() } ?: s.error)
+            else s
+        is CrushEvent.PermissionRequested ->
+            if (e.request.sessionId != s.sessionId) s
+            else if (e.action == EventAction.Deleted) s.copy(permissions = s.permissions.filter { it.id != e.request.id })
+            else s.copy(permissions = s.permissions.filter { it.id != e.request.id } + e.request)
+        is CrushEvent.PermissionNotified ->
+            // Resolved (here or on another client): drop the prompt for that tool call.
+            if (e.notification.sessionId != s.sessionId) s
+            else s.copy(permissions = s.permissions.filter { it.toolCallId != e.notification.toolCallId })
+        is CrushEvent.QuestionBatchRequested ->
+            if (e.request.sessionId != s.sessionId) s
+            else if (e.action == EventAction.Deleted) s.copy(question = s.question?.takeUnless { it.id == e.request.id })
+            else s.copy(question = e.request)
+        is CrushEvent.QuestionBatchNotified ->
+            if (e.notification.sessionId != s.sessionId) s else s.copy(question = s.question?.takeUnless { it.id == e.notification.batchId })
+        else -> s
+    }
+
+    /** Replaces the message with the same id, or inserts it keeping creation-time order. */
+    public fun upsert(list: List<Message>, m: Message): List<Message> {
+        val i = list.indexOfFirst { it.id == m.id }
+        if (i >= 0) return list.toMutableList().also { it[i] = m }
+        val at = list.indexOfLast { it.createdAt <= m.createdAt } + 1
+        return list.toMutableList().also { it.add(at, m) }
+    }
+}

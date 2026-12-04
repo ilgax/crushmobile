@@ -55,6 +55,7 @@ public enum class Route(public val method: String, public val template: String) 
     CREATE_WORKSPACE("POST", "/v1/workspaces"),
     GET_WORKSPACE("GET", "/v1/workspaces/{id}"),
     DELETE_WORKSPACE("DELETE", "/v1/workspaces/{id}"),
+    GET_WORKSPACE_CONFIG("GET", "/v1/workspaces/{id}/config"),
     SET_CURRENT_SESSION("POST", "/v1/workspaces/{id}/current-session"),
     EVENTS("GET", "/v1/workspaces/{id}/events"),
     LIST_SESSIONS("GET", "/v1/workspaces/{id}/sessions"),
@@ -86,13 +87,20 @@ public object PermissionAction {
 }
 
 /**
+ * Host in every request URL. Requests travel as HTTP inside an SSH channel to a unix socket and
+ * the host is never resolved; the app's network security config permits cleartext for exactly
+ * this name, so it must equal `TRANSPORT_HOST` (`:core:transport`).
+ */
+public const val API_HOST: String = "crush"
+
+/**
  * Suspending REST client for the Crush server API (`/v1`). [client] decides how
  * bytes reach the server (see the `:core:transport` module); the host in
  * [baseUrl] is arbitrary.
  */
 public class CrushApi(
     client: OkHttpClient,
-    public val baseUrl: HttpUrl = "http://crush".toHttpUrl(),
+    public val baseUrl: HttpUrl = "http://$API_HOST".toHttpUrl(),
     private val json: Json = CrushJson,
 ) {
     // Responses are small and bounded; per-call timeouts keep a wedged tunnel from hanging forever.
@@ -139,6 +147,13 @@ public class CrushApi(
 
     public suspend fun getWorkspace(id: String): Workspace =
         call(Route.GET_WORKSPACE, mapOf("id" to id), serializer = Workspace.serializer())
+
+    /**
+     * The resolved workspace configuration (Go `config.Config`) as raw JSON; the app reads
+     * `options.tui.active_theme` and the provider/model selection from it.
+     */
+    public suspend fun getWorkspaceConfig(id: String): kotlinx.serialization.json.JsonElement =
+        call(Route.GET_WORKSPACE_CONFIG, mapOf("id" to id), serializer = kotlinx.serialization.json.JsonElement.serializer())
 
     /** Releases this client's claim on one workspace (the event stream should be closed first). */
     public suspend fun deleteWorkspace(id: String, clientId: String) {

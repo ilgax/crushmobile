@@ -31,6 +31,10 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    testOptions {
+        unitTests.all { it.useJUnitPlatform() }
+    }
 }
 
 // Hilt 2.61's processors read Kotlin metadata with kotlin-metadata-jvm 2.4, but Kotlin 2.5
@@ -42,15 +46,29 @@ configurations.configureEach {
 dependencies {
     implementation(project(":core:api"))
     implementation(project(":core:transport"))
+    implementation(project(":core:theme"))
+    implementation(project(":core:domain"))
+    implementation(project(":core:data"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.core)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.markdown.m3)
+    implementation(libs.markdown.code)
+    implementation(libs.termux.terminal.view)
+    implementation(libs.termux.terminal.emulator)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

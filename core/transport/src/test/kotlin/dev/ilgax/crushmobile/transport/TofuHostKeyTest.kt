@@ -94,3 +94,37 @@ class TofuHostKeyTest {
         t.openExec("true").use { it.waitForExit(10_000) }
     }
 }
+
+class KnownHostsRemoveTest {
+    @org.junit.jupiter.api.io.TempDir lateinit var dir: java.nio.file.Path
+
+    private fun key(b: Int) = StoredHostKey("ssh-ed25519", byteArrayOf(b.toByte(), 1, 2))
+
+    @org.junit.jupiter.api.Test
+    fun `file store forgets a host and keeps everything else`() {
+        val f = dir.resolve("known_hosts")
+        java.nio.file.Files.writeString(f, "# my hosts\nother,[h]:1 ssh-ed25519 AAEC\n|1|salt|hash ssh-ed25519 AAEC\n")
+        val s = FileKnownHostsStore(f)
+        s.add("[127.0.0.1]:8122", key(1))
+        s.add("[127.0.0.1]:8122", key(2))
+        s.add("example.org", key(3))
+        assertEquals(2, s.lookup("[127.0.0.1]:8122").size)
+        s.remove("[127.0.0.1]:8122")
+        assertEquals(0, s.lookup("[127.0.0.1]:8122").size)
+        assertEquals(1, s.lookup("example.org").size)
+        s.remove("[h]:1")
+        val text = java.nio.file.Files.readString(f)
+        assertTrue(text.contains("# my hosts") && text.contains("|1|salt|hash"), text)
+        assertTrue(text.contains("other ssh-ed25519 AAEC"), text)
+        assertTrue(!text.contains("[h]:1"), text)
+        assertEquals(setOf("other", "example.org"), s.all().keys)
+    }
+
+    @org.junit.jupiter.api.Test
+    fun `memory store forgets a host`() {
+        val s = InMemoryKnownHostsStore()
+        s.add("a", key(1)); s.add("b", key(2))
+        s.remove("a")
+        assertEquals(setOf("b"), s.all().keys)
+    }
+}

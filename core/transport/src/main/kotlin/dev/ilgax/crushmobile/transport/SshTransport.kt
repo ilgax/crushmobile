@@ -49,6 +49,12 @@ public class SshTransport(
         require(identity != null || passwordProvider != null) { "SshTransport needs an identity, a password provider, or both" }
     }
 
+    /**
+     * The server's socket on the remote host. Starts as [SshConfig.remoteSocketPath]; callers that
+     * only learn the absolute path after logging in (`~` expansion) set it before the first request.
+     */
+    @Volatile public var remoteSocketPath: String = config.remoteSocketPath
+
     private val lock = Any()
     private var session: Session? = null
     @Volatile private var closed = false
@@ -117,7 +123,7 @@ public class SshTransport(
 
     private fun openStreamLocal(): OpenedStreams = withSession { s ->
         val ch = s.openChannel("direct-streamlocal@openssh.com") as ChannelDirectStreamLocal
-        ch.socketPath = config.remoteSocketPath
+        ch.socketPath = remoteSocketPath
         val input = ch.inputStream     // must be taken before connect()
         val output = ch.outputStream
         try {

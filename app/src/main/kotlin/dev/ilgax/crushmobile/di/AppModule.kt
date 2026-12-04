@@ -1,0 +1,89 @@
+package dev.ilgax.crushmobile.di
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import dev.ilgax.crushmobile.data.AndroidKeystoreKeys
+import dev.ilgax.crushmobile.data.DataStoreFolderSettings
+import dev.ilgax.crushmobile.data.DataStoreProfileRepository
+import dev.ilgax.crushmobile.data.EncryptedSecretStore
+import dev.ilgax.crushmobile.data.KeystoreAppKey
+import dev.ilgax.crushmobile.domain.connection.ConnectionDeps
+import dev.ilgax.crushmobile.domain.connection.UserPrompter
+import dev.ilgax.crushmobile.domain.profile.AppKey
+import dev.ilgax.crushmobile.domain.profile.FolderSettings
+import dev.ilgax.crushmobile.domain.profile.ProfileRepository
+import dev.ilgax.crushmobile.domain.profile.SecretStore
+import dev.ilgax.crushmobile.domain.termux.SetupStamp
+import dev.ilgax.crushmobile.domain.termux.TermuxRunner
+import dev.ilgax.crushmobile.domain.termux.TermuxSetupKeeper
+import dev.ilgax.crushmobile.session.PromptBridge
+import dev.ilgax.crushmobile.session.TermuxRunCommand
+import dev.ilgax.crushmobile.transport.FileKnownHostsStore
+import dev.ilgax.crushmobile.transport.KnownHostsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.io.File
+import javax.inject.Qualifier
+import javax.inject.Singleton
+
+@Qualifier
+@Retention(AnnotationRetention.RUNTIME)
+annotation class AppScope
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class BindingsModule {
+    @Binds abstract fun prompter(p: PromptBridge): UserPrompter
+    @Binds abstract fun termuxRunner(r: TermuxRunCommand): TermuxRunner
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+    @Provides @Singleton @AppScope
+    fun appScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Provides @Singleton
+    fun dataStore(@ApplicationContext ctx: Context, @AppScope scope: CoroutineScope): DataStore<Preferences> =
+        PreferenceDataStoreFactory.create(scope = scope) { File(ctx.filesDir, "datastore/profiles.preferences_pb") }
+
+    @Provides @Singleton
+    fun profiles(store: DataStore<Preferences>): ProfileRepository = DataStoreProfileRepository(store)
+
+    @Provides @Singleton
+    fun folderSettings(store: DataStore<Preferences>): FolderSettings = DataStoreFolderSettings(store)
+
+    @Provides @Singleton
+    fun secrets(@ApplicationContext ctx: Context): SecretStore =
+        EncryptedSecretStore(File(ctx.filesDir, "secrets"), AndroidKeystoreKeys.cipher())
+
+    @Provides @Singleton
+    fun appKey(): AppKey = KeystoreAppKey()
+
+    @Provides @Singleton
+    fun knownHosts(@ApplicationContext ctx: Context): KnownHostsStore = FileKnownHostsStore(File(ctx.filesDir, "known_hosts").toPath())
+
+    @Provides @Singleton
+    fun termuxSetupKeeper(@ApplicationContext ctx: Context, runner: TermuxRunner, appKey: AppKey, knownHosts: KnownHostsStore): TermuxSetupKeeper {
+        val prefs = ctx.getSharedPreferences("termux_setup", Context.MODE_PRIVATE)
+        val stamp = object : SetupStamp {
+            override fun load(): String? = prefs.getString("applied", null)
+            override fun save(key: String) { prefs.edit().putString("applied", key).apply() }
+        }
+        val code = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
+        return TermuxSetupKeeper(runner, appKey, knownHosts, stamp, code)
+    }
+
+    @Provides @Singleton
+    fun connectionDeps(secrets: SecretStore, appKey: AppKey, knownHosts: KnownHostsStore, prompter: UserPrompter): ConnectionDeps =
+        ConnectionDeps(secrets, appKey, knownHosts, prompter)
+}
