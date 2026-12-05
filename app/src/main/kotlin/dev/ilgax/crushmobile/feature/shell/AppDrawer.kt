@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -273,7 +275,20 @@ private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppView
         SectionLabel("Sessions")
         var confirm by remember { mutableStateOf<Session?>(null) }
         val server = vm.selectedProfile.collectAsStateWithLifecycle().value?.name.orEmpty()
-        sessions.forEach { s -> SessionRow(
+        // Filter by title, fuzzy like Crush's session picker (D54).
+        var query by rememberSaveable { mutableStateOf("") }
+        if (sessions.isNotEmpty()) androidx.compose.material3.OutlinedTextField(
+            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true,
+            placeholder = { Text("Search sessions") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            trailingIcon = if (query.isNotEmpty()) ({ IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear the search") } }) else null,
+            shape = RoundedCornerShape(24.dp),
+        )
+        val shown = remember(sessions, query) { dev.ilgax.crushmobile.domain.chat.Fuzzy.filter(sessions, query) { it.title.ifBlank { "New session" } } }
+        if (sessions.isNotEmpty() && shown.isEmpty()) {
+            Text("No sessions match", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        shown.forEach { s -> SessionRow(
             s, s.id == selectedId, picked = if (picked.isEmpty()) null else s.id in picked,
             onClick = { if (picked.isEmpty()) { vm.selectSession(s.id); closeDrawer() } else setPicked(if (s.id in picked) picked - s.id else picked + s.id) },
             onLongClick = { setPicked(if (s.id in picked) picked - s.id else picked + s.id) }, onSettings = { vm.openSessionSettings(s.id); closeDrawer() }, onDelete = { confirm = s }) }

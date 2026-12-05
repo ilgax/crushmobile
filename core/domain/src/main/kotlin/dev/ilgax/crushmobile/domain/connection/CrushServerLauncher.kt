@@ -109,6 +109,26 @@ internal class CrushServerLauncher(
         return GlobalConfigLocation(lines[1], lines[0] == "proc")
     }
 
+    /**
+     * The custom command files (D55): `$XDG_CONFIG_HOME/crush/commands` (else `$HOME/.config/crush/commands`),
+     * `$HOME/.crush/commands` and [projectCommandsDir], paths resolved from the environment of the running server
+     * as `commands.buildCommandSources` does. Nothing is read for a `CRUSH_CLEAN` server. Read-only.
+     */
+    suspend fun readCommandFiles(socket: String, projectCommandsDir: String): List<dev.ilgax.crushmobile.domain.chat.CommandFile> {
+        val r = transport.run("sh -c " + shellQuote(COMMAND_FILES_SCRIPT), 30_000, stdin = patterns(socket) + (projectCommandsDir + "\n").toByteArray())
+        if (!r.ok) throw ServerStartException("Cannot read the command files: " + r.stderr.trim().ifBlank { "exit ${r.exit}" })
+        val sources = dev.ilgax.crushmobile.domain.chat.CommandSource.entries
+        return r.stdout.lines().filter { it.isNotBlank() }.mapNotNull { line ->
+            val f = line.split(' ')
+            if (f.size != 3) return@mapNotNull null
+            val src = f[0].toIntOrNull()?.let { sources.getOrNull(it) } ?: return@mapNotNull null
+            runCatching {
+                val dec = java.util.Base64.getDecoder()
+                dev.ilgax.crushmobile.domain.chat.CommandFile(src, String(dec.decode(f[1]), Charsets.UTF_8), String(dec.decode(f[2]), Charsets.UTF_8))
+            }.getOrNull()
+        }
+    }
+
     private fun logFile(socket: String) = socket.substringBeforeLast('/', ".") + "/server.log"
 
     private fun startScript(socket: String, crush: String): String {
@@ -172,6 +192,38 @@ internal class CrushServerLauncher(
             elif [ -n "$H" ]; then p="$H/.local/share/crush/crush.json"
             else echo "no HOME" >&2; exit 3; fi
             echo "$src"; echo "$p"
+        """.trimIndent()
+
+        private val COMMAND_FILES_SCRIPT = $$"""
+            read -r p1; read -r p2; read -r proj
+            pid=""
+            for f in /proc/[0-9]*/cmdline; do
+              q=${f#/proc/}; q=${q%/cmdline}
+              cmd=$(tr '\0' ' ' < "$f" 2>/dev/null) || continue
+              case "$cmd" in *"$p1"*|*"$p2"*) pid="$q"; break;; esac
+            done
+            envof() { tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | sed -n "s/^$1=//p" | head -n 1; }
+            if [ -n "$pid" ] && [ -r "/proc/$pid/environ" ]; then
+              H=$(envof HOME); XC=$(envof XDG_CONFIG_HOME); CL=$(envof CRUSH_CLEAN)
+            else
+              H="$HOME"; XC="$XDG_CONFIG_HOME"; CL="$CRUSH_CLEAN"
+            fi
+            case "$CL" in 1|t|T|true|TRUE|True) exit 0;; esac
+            d0=""; d1=""
+            if [ -n "$XC" ]; then d0="$XC/crush/commands"; elif [ -n "$H" ]; then d0="$H/.config/crush/commands"; fi
+            if [ -n "$H" ]; then d1="$H/.crush/commands"; fi
+            i=0
+            for d in "$d0" "$d1" "$proj"; do
+              if [ -n "$d" ] && [ -d "$d" ]; then
+                find "$d" \( -type f -o -type l \) -iname '*.md' 2>/dev/null | while IFS= read -r f; do
+                  [ -f "$f" ] || continue
+                  rel=${f#"$d"/}
+                  printf '%s %s %s\n' "$i" "$(printf %s "$rel" | base64 | tr -d '\n')" "$(base64 < "$f" | tr -d '\n')"
+                done
+              fi
+              i=$((i+1))
+            done
+            exit 0
         """.trimIndent()
 
         // Non-interactive SSH shells rarely have the user's PATH additions.

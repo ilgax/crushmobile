@@ -476,6 +476,33 @@ class AppViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The TUI's `initializeProject` (D54): a new session, Crush's init prompt sent as its first message, and the project
+     * marked initialized so it is not asked again.
+     */
+    fun initializeProject() {
+        val ws = openSession() ?: return
+        viewModelScope.launch {
+            try {
+                val prompt = ws.initPrompt()
+                selectSession(ws.createSession().id)
+                chatJob?.join()
+                _chat.value?.send(prompt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _chat.value?.reportWarning("Failed to initialize project: ${e.message}")
+            }
+            runCatching { ws.markInitialized() }
+        }
+    }
+
+    /** "Nope" on the init prompt: just mark the project initialized. */
+    fun skipInitialize() {
+        val ws = openSession() ?: return
+        viewModelScope.launch { runCatching { ws.markInitialized() } }
+    }
+
     fun deleteSession(id: String) {
         val ws = openSession() ?: return
         viewModelScope.launch {

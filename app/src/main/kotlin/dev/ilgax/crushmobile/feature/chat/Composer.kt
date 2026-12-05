@@ -92,6 +92,9 @@ internal fun Composer(
     onSend: (String, List<PendingAttachment>) -> Unit, onStop: () -> Unit, onClearQueue: () -> Unit,
     onWarn: (String) -> Unit,
     loadHistory: suspend (allSessions: Boolean) -> List<String>,
+    modes: dev.ilgax.crushmobile.domain.chat.ModeState,
+    onMode: (dev.ilgax.crushmobile.domain.workspace.ModeAction) -> Unit,
+    slash: SlashHost,
     pills: @Composable () -> Unit = {},
 ) {
     var text by rememberSaveable { mutableStateOf("") }
@@ -133,6 +136,38 @@ internal fun Composer(
     val clipboard = remember(ctx) { ctx.getSystemService(android.content.ClipboardManager::class.java) }
     val hasClipImage = menu && clipboard.hasImage()
 
+    // The `/` list (D54): open while the box holds a slash and no whitespace, like the palette on an empty prompt.
+    val slashQuery = if (enabled) dev.ilgax.crushmobile.domain.chat.SlashCatalog.query(text) else null
+    var commands by remember { mutableStateOf<List<dev.ilgax.crushmobile.domain.chat.SlashCommand>?>(null) }
+    var mcpArgs by remember { mutableStateOf<dev.ilgax.crushmobile.api.model.MCPPrompt?>(null) }
+    LaunchedEffect(slashQuery != null) {
+        if (slashQuery != null) commands = slash.load() else commands = null
+    }
+    fun sendMcp(p: dev.ilgax.crushmobile.api.model.MCPPrompt, args: Map<String, String>) {
+        scope.launch {
+            try {
+                val t = slash.mcpText(p, args)
+                if (t.isNotBlank()) onSend(t, emptyList())
+            } catch (e: java.io.IOException) {
+                onWarn(e.message ?: "Could not run the prompt")
+            }
+        }
+    }
+    var customArgs by remember { mutableStateOf<dev.ilgax.crushmobile.domain.chat.CustomCommand?>(null) }
+    fun runSlash(c: dev.ilgax.crushmobile.domain.chat.SlashCommand) {
+        text = ""
+        when (c) {
+            is dev.ilgax.crushmobile.domain.chat.SlashCommand.Builtin -> slash.run(c.kind)
+            is dev.ilgax.crushmobile.domain.chat.SlashCommand.Skill -> scope.launch {
+                try { add(slash.skill(c.info, ++nextId)) } catch (e: java.io.IOException) { onWarn(e.message ?: "Could not read the skill") }
+            }
+            is dev.ilgax.crushmobile.domain.chat.SlashCommand.Custom ->
+                if (c.command.arguments.isNotEmpty()) customArgs = c.command
+                else onSend(dev.ilgax.crushmobile.domain.chat.CustomCommands.render(c.command, emptyMap()), emptyList())
+            is dev.ilgax.crushmobile.domain.chat.SlashCommand.Mcp -> if (c.prompt.arguments.isNotEmpty()) mcpArgs = c.prompt else sendMcp(c.prompt, emptyMap())
+        }
+    }
+
     fun send() {
         val t = text.trim()
         if (!AttachmentRules.canSend(t, attachments)) {
@@ -153,17 +188,18 @@ internal fun Composer(
         }
         pills()
         if (attachments.isNotEmpty()) AttachmentChips(attachments, onRemove = { attachments.remove(it) })
-        if (state.canceling) {
-            Text(
-                "Tap Stop again to cancel the run", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
-            )
-        } else if (model != null) {
-            Text(
-                model + (cost?.let { " \u00b7 $" + "%.2f".format(it) } ?: ""),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
-            )
+        if (slashQuery != null) SlashList(commands?.let { dev.ilgax.crushmobile.domain.chat.SlashCatalog.filter(it, slashQuery) }, grouped = slashQuery.isEmpty(), onPick = ::runSlash)
+        Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModeChip(modes, onMode)
+            if (state.canceling) {
+                Text("Tap Stop again to cancel the run", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+            } else if (model != null) {
+                Text(
+                    model + (cost?.let { " \u00b7 $" + "%.2f".format(it) } ?: ""),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
@@ -234,6 +270,17 @@ internal fun Composer(
                 ::send, Modifier.size(52.dp), enabled = enabled && AttachmentRules.canSend(text, attachments),
             ) { Icon(Icons.AutoMirrored.Filled.Send, if (state.busy) "Queue message" else "Send") }
         }
+    }
+    customArgs?.let { cmd ->
+        ArgumentsDialog(
+            "Custom Command Arguments", null,
+            cmd.arguments.map { dev.ilgax.crushmobile.api.model.MCPPromptArgument(id = it, title = it, required = true) },
+            onRun = { args -> customArgs = null; onSend(dev.ilgax.crushmobile.domain.chat.CustomCommands.render(cmd, args), emptyList()) },
+            onWarn = onWarn, onDismiss = { customArgs = null },
+        )
+    }
+    mcpArgs?.let { p ->
+        McpArgumentsDialog(p, onRun = { args -> mcpArgs = null; sendMcp(p, args) }, onWarn = onWarn, onDismiss = { mcpArgs = null })
     }
     when (sheet) {
         ComposerSheet.Queue -> QueueSheet(state.queue.items, onClear = { onClearQueue(); sheet = null }, onDismiss = { sheet = null })

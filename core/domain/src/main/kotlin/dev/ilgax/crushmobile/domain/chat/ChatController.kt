@@ -34,8 +34,12 @@ public class ChatController internal constructor(
     private val api: CrushApi,
     public val sessionId: String,
     private val scope: CoroutineScope,
+    private val workspaceModes: dev.ilgax.crushmobile.domain.workspace.WorkspaceModes,
 ) {
     private val _state = MutableStateFlow(ChatState(sessionId))
+
+    /** The input and permission mode of the workspace, live (D54). */
+    public val modes: StateFlow<ModeState> get() = workspaceModes.state
     public val state: StateFlow<ChatState> = _state.asStateFlow()
 
     private var job: Job? = null
@@ -46,7 +50,12 @@ public class ChatController internal constructor(
                 _state.update { ChatReducer.reduce(it, e) }
                 if (e is CrushEvent.Reconnected) runCatching { load() }
                 // A turn ending or a session change moves the server's queue: look again (D52).
-                if (e is CrushEvent.RunCompleted && e.run.sessionId == sessionId) scope.launch { refreshQueue(); refreshJobs() }
+                if (e is CrushEvent.RunCompleted && e.run.sessionId == sessionId) {
+                    if (ChatReducer.planHandoffDue(_state.value, e.run, workspaceModes.state.value.input)) {
+                        _state.update { it.copy(planReady = true, planCardOpen = true) }
+                    }
+                    scope.launch { refreshQueue(); refreshJobs(); workspaceModes.refresh() }
+                }
                 // A shell started or a job tool ran: the background-job count may have moved.
                 if (e is CrushEvent.MessageChanged && e.message.sessionId == sessionId && e.message.parts.any {
                         it is dev.ilgax.crushmobile.api.model.ContentPart.ToolResultPart && (it.value.name == "bash" || it.value.name.startsWith("job_"))
@@ -157,7 +166,9 @@ public class ChatController internal constructor(
      * Sends [prompt]. While a run is active it is queued behind it, as the TUI does: it shows in the queue pill
      * at once and the agent takes it when the turn ends. The reply streams in through [state].
      */
-    public fun send(prompt: String, attachments: List<PendingAttachment> = emptyList()) {
+    public fun send(prompt: String, attachments: List<PendingAttachment> = emptyList()) = send(prompt, attachments, hidden = false)
+
+    private fun send(prompt: String, attachments: List<PendingAttachment>, hidden: Boolean) {
         val text = prompt.trim()
         if (!AttachmentRules.canSend(text, attachments)) return
         queueGen++
@@ -168,7 +179,7 @@ public class ChatController internal constructor(
         }
         scope.launch {
             try {
-                connection.withWorkspace { api.sendPrompt(it, sessionId, UUID.randomUUID().toString(), text, attachments.map { a -> a.toWire() }) }
+                connection.withWorkspace { api.sendPrompt(it, sessionId, UUID.randomUUID().toString(), text, attachments.map { a -> a.toWire() }, hidden) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -275,10 +286,64 @@ public class ChatController internal constructor(
 
     public fun clearError() { _state.update { it.copy(error = null) } }
 
+    public fun clearNotice() { _state.update { it.copy(notice = null) } }
+
+    private var noticeTimer: Job? = null
+
+    private fun showNotice(text: String) {
+        _state.update { it.copy(notice = text) }
+        noticeTimer?.cancel()
+        noticeTimer = scope.launch { kotlinx.coroutines.delay(NOTICE_MS); _state.update { it.copy(notice = null) } }
+    }
+
+    /** Switches the mode as the TUI does (D54); a refusal or failure shows as the chat error, success as a short notice. */
+    public fun switchMode(action: dev.ilgax.crushmobile.domain.workspace.ModeAction) {
+        scope.launch {
+            try {
+                showNotice(workspaceModes.apply(action, busy = _state.value.busy))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                _state.update { it.copy(error = e.message ?: "Could not switch the mode") }
+            }
+        }
+    }
+
+    /**
+     * The plan handoff's Start coding (`yolo` false) or Yolo coding: answers the yolo question literally, clears the
+     * pending plan, returns to the coder and sends the hidden message "Implement the plan." (`openPlanHandoff`).
+     */
+    public fun startCoding(yolo: Boolean) {
+        _state.update { it.copy(planReady = false, planCardOpen = false) }
+        scope.launch {
+            try {
+                workspaceModes.startCoding(yolo)
+                showNotice(ModeRules.banner(workspaceModes.state.value))
+                send(ModeRules.IMPLEMENT_PLAN, emptyList(), hidden = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                _state.update { it.copy(error = e.message ?: "Could not switch to coding") }
+            }
+        }
+    }
+
+    /** Revise: the feedback goes out as an ordinary message, in plan mode, and the card closes. */
+    public fun revisePlan(feedback: String) {
+        _state.update { it.copy(planCardOpen = false) }
+        send(feedback)
+    }
+
+    /** Closing the card keeps the pending plan; [reopenPlanCard] brings it back (the TUI's Enter on an empty editor). */
+    public fun dismissPlanCard() { _state.update { it.copy(planCardOpen = false) } }
+
+    public fun reopenPlanCard() { _state.update { if (it.planReady) it.copy(planCardOpen = true) else it } }
+
     internal companion object {
         const val CANCEL_WINDOW_MS = 2_000L
         val NESTING_TOOLS = setOf("agent", "agent_dispatch", "agentic_fetch")
         const val HISTORY_LIMIT = 200
+        const val NOTICE_MS = 6_000L
 
         fun modelOf(a: AgentSession): ModelInfo? = modelInfo(a.model, a.modelCfg)
 

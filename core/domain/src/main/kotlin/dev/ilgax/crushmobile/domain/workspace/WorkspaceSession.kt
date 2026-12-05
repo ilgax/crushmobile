@@ -6,7 +6,14 @@ import dev.ilgax.crushmobile.api.EventAction
 import dev.ilgax.crushmobile.api.WorkspaceConnection
 import dev.ilgax.crushmobile.api.model.Session
 import dev.ilgax.crushmobile.api.model.Workspace
+import dev.ilgax.crushmobile.api.model.MCPPrompt
+import dev.ilgax.crushmobile.api.model.SkillInfo
+import dev.ilgax.crushmobile.api.model.UpdateAvailable
 import dev.ilgax.crushmobile.domain.chat.ChatController
+import dev.ilgax.crushmobile.domain.chat.CommandFileSource
+import dev.ilgax.crushmobile.domain.chat.CustomCommand
+import dev.ilgax.crushmobile.domain.chat.CustomCommands
+import dev.ilgax.crushmobile.domain.chat.PendingAttachment
 import dev.ilgax.crushmobile.domain.credential.CredentialPrompt
 import dev.ilgax.crushmobile.domain.settings.ConfigBackend
 import dev.ilgax.crushmobile.domain.settings.ConfigFileSource
@@ -24,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 
 /**
@@ -35,7 +43,9 @@ public class WorkspaceSession internal constructor(
     private val api: CrushApi,
     private val scope: CoroutineScope,
     files: ((WorkspaceSession) -> ConfigFileSource)? = null,
+    commandFiles: ((WorkspaceSession) -> CommandFileSource)? = null,
 ) {
+    private val commandSource: CommandFileSource? = commandFiles?.invoke(this)
     public val path: String get() = connection.path
     public val workspace: StateFlow<Workspace?> get() = connection.workspace
     public val connectionState: StateFlow<WorkspaceConnection.State> get() = connection.state
@@ -97,6 +107,71 @@ public class WorkspaceSession internal constructor(
     /** Top-level sessions, most recently updated first. */
     public val sessions: StateFlow<List<Session>> = _sessions.asStateFlow()
 
+    /** The input and permission mode (D54), shared by every session of the workspace. */
+    public val modes: WorkspaceModes = WorkspaceModes(connection, api) {
+        ((_config.value as? JsonObject)?.get("options") as? JsonObject)?.get("default_mode")
+            ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull } == "plan"
+    }
+
+    private val _needsInit = MutableStateFlow(false)
+
+    /** True while the project has not been initialized and the user has not answered (the TUI's onboarding "initialize" step). */
+    public val needsInit: StateFlow<Boolean> = _needsInit.asStateFlow()
+
+    /** Marks the project initialized so it is not asked again; also what answering No does. */
+    public suspend fun markInitialized() {
+        connection.withWorkspace { api.markProjectInitialized(it) }
+        _needsInit.value = false
+    }
+
+    /** The prompt that has the agent write the project context file (`InitializePrompt`). */
+    public suspend fun initPrompt(): String = connection.withWorkspace { api.projectInitPrompt(it) }
+
+    /** Re-checks `project/needs-init`; a failed check leaves the answer as it was. */
+    public suspend fun checkNeedsInit() {
+        runCatching { connection.withWorkspace { api.projectNeedsInit(it) } }.onSuccess { _needsInit.value = it }
+    }
+
+    private val _update = MutableStateFlow<UpdateAvailable?>(null)
+
+    /** The newest `update_available` notice that was not dismissed; kept apart from the pinned-version banner. */
+    public val update: StateFlow<UpdateAvailable?> = _update.asStateFlow()
+
+    public fun dismissUpdate() { _update.value = null }
+
+    /** The user-invocable skills and MCP prompts the `/` list offers; a failed read gives an empty list. */
+    public suspend fun slashSources(): Pair<List<SkillInfo>, List<MCPPrompt>> = Pair(
+        runCatching { connection.withWorkspace { api.listSkills(it) } }.getOrDefault(emptyList()),
+        runCatching { connection.withWorkspace { api.mcpPrompts(it) } }.getOrDefault(emptyList()),
+    )
+
+    /**
+     * The user and project markdown commands (D55), read over the connection's SSH. A source that cannot be read gives
+     * none, quietly: the failure is only logged at debug level.
+     */
+    public suspend fun customCommands(): List<CustomCommand> {
+        val src = commandSource ?: return emptyList()
+        return try {
+            CustomCommands.parse(src.read())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            java.util.logging.Logger.getLogger("WorkspaceSession").log(java.util.logging.Level.FINE, "Custom commands not read: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /** "Attach skill" (`attachSkill`): reads the skill (the server sends its body base64 encoded) and returns it as a markdown attachment named after the skill. */
+    public suspend fun skillAttachment(skill: SkillInfo, id: Long): PendingAttachment {
+        val r = connection.withWorkspace { api.readSkill(it, skill.id) }
+        val name = r.result.name.ifBlank { skill.name }
+        return PendingAttachment(id, name, "text/markdown", java.util.Base64.getDecoder().decode(r.content))
+    }
+
+    /** Renders an MCP prompt with its arguments into the text that is sent (`runMCPPrompt`). */
+    public suspend fun mcpPromptText(prompt: MCPPrompt, args: Map<String, String>): String =
+        connection.withWorkspace { api.mcpGetPrompt(it, prompt.clientId, prompt.promptId, args) }
+
     private var eventsJob: Job? = null
     private var errorJob: Job? = null
 
@@ -113,7 +188,10 @@ public class WorkspaceSession internal constructor(
 
     internal suspend fun afterOpen() {
         _config.value = connection.workspace.value?.config
+        modes.setPermissionFromServer(connection.workspace.value?.permissionMode)
         runCatching { refreshConfig() }
+        runCatching { modes.refresh() }
+        checkNeedsInit()
         runCatching { settings.reloadScopes() }
         runCatching { refreshSessions() }
     }
@@ -145,10 +223,13 @@ public class WorkspaceSession internal constructor(
                 }
             }
             is CrushEvent.SshPromptNotified -> closeCredential(e.notification.requestId)
+            is CrushEvent.PermissionModeChanged -> if (e.action != EventAction.Deleted) modes.setPermissionFromServer(e.event.mode)
+            is CrushEvent.UpdateAvailableEvent -> _update.value = e.update
             is CrushEvent.ConfigChangedEvent -> runCatching { refreshConfig() }
             is CrushEvent.Reconnected -> {
                 runCatching { refreshSessions() }
                 runCatching { refreshConfig() }
+                runCatching { modes.refresh() }
             }
             else -> Unit
         }
@@ -211,7 +292,7 @@ public class WorkspaceSession internal constructor(
      * prompts and questions come here) and returns the controller that keeps its messages live.
      */
     public suspend fun openChat(sessionId: String): ChatController {
-        val chat = ChatController(connection, api, sessionId, scope)
+        val chat = ChatController(connection, api, sessionId, scope, modes)
         chat.start()
         try {
             connection.setCurrentSession(sessionId)
@@ -220,6 +301,9 @@ public class WorkspaceSession internal constructor(
             chat.reportWarning("Could not select the session on the server: ${e.message}")
         }
         chat.load()
+        // Plan mode belongs to the session it was enabled in (D54); a mode another client set is kept.
+        runCatching { modes.refresh() }
+        modes.resetForSession(chat.state.value.busy)
         return chat
     }
 

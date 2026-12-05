@@ -47,6 +47,12 @@ public data class ChatState(
     val files: List<dev.ilgax.crushmobile.api.model.File> = emptyList(),
     /** Background shells running for this session (the TUI header's "N jobs"). */
     val runningJobs: Int = 0,
+    /** A finished plan waits for the answer to "Ready to start coding?" (D54); it survives dismissing the card. */
+    val planReady: Boolean = false,
+    /** The plan handoff card is showing. */
+    val planCardOpen: Boolean = false,
+    /** A short info notice, e.g. the banner after a mode switch; clears itself. */
+    val notice: String? = null,
 )
 
 /** Folds server events into a [ChatState]. Pure, so it is unit-tested without a server. */
@@ -87,6 +93,11 @@ public object ChatReducer {
             if (e.notification.sessionId != s.sessionId) s else s.copy(question = s.question?.takeUnless { it.id == e.notification.batchId })
         else -> s
     }
+
+    /** The TUI's `handlePlanHandoff`: a plan-mode run that ended cleanly with the plan-ready marker, in this session. */
+    public fun planHandoffDue(s: ChatState, run: dev.ilgax.crushmobile.api.model.RunComplete, input: InputMode): Boolean =
+        input == InputMode.Plan && run.sessionId == s.sessionId && run.error.isNullOrBlank() && run.cancelled != true &&
+            ModeRules.planReady(run.text)
 
     /** A message of a child session: kept when it hangs off a message we already show (nested sessions are `messageId$$toolCallId`). */
     private fun nestedMessage(s: ChatState, e: CrushEvent.MessageChanged): ChatState {

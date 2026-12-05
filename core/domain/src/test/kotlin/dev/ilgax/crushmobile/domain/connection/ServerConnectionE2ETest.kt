@@ -1,6 +1,7 @@
 package dev.ilgax.crushmobile.domain.connection
 
 import dev.ilgax.crushmobile.api.model.Workspace
+import dev.ilgax.crushmobile.domain.chat.CustomCommands
 import dev.ilgax.crushmobile.domain.profile.AppKey
 import dev.ilgax.crushmobile.domain.profile.AuthKind
 import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
@@ -177,6 +178,28 @@ class ServerConnectionE2ETest {
         assertNull(st.origin("options.disable_metrics"))
         assertTrue(Files.exists(e.home.resolve(".local/share/crush/crush.json")), "the global file is where it was resolved")
         assertTrue(st.globalVerified)
+    }
+
+    @Test
+    fun `custom markdown commands are read over ssh from the user and project directories and expanded (D55)`() = runBlocking<Unit> {
+        val e = env()
+        fun put(path: Path, text: String) { Files.createDirectories(path.parent); Files.writeString(path, text) }
+        put(e.home.resolve(".config/crush/commands/greet.md"), "Hello \$NAME from \$PLACE, \$NAME!")
+        put(e.home.resolve(".config/crush/commands/team/review.md"), "Review the diff.")
+        put(e.home.resolve(".crush/commands/notes.txt"), "not markdown")
+        put(e.home.resolve(".crush/commands/home.md"), "Home command")
+        put(e.project.resolve(".crush/commands/deploy/prod.md"), "Deploy \$ENV")
+        runCatching { ProcessBuilder("chmod", "-R", "a+rwX", e.root.toString()).start().waitFor() }
+        val c = connection(profile(e), deps(e, Prompter()))
+        c.connect()
+        val ws = withTimeout(60_000) { c.openWorkspace(e.project.toString()) }
+        val cmds = ws.customCommands()
+        assertEquals(listOf("user:greet", "user:team:review", "user:home", "project:deploy:prod"), cmds.map { it.id })
+        val greet = cmds.first()
+        assertEquals(listOf("NAME", "PLACE"), greet.arguments)
+        assertEquals("Hello Ada from Mars, Ada!", CustomCommands.render(greet, mapOf("NAME" to "Ada", "PLACE" to "Mars")))
+        assertEquals("Review the diff.", CustomCommands.render(cmds[1], emptyMap()))
+        assertEquals("Deploy staging", CustomCommands.render(cmds.last(), mapOf("ENV" to "staging")))
     }
 
     private fun pidsOf(e: Env): List<String> =

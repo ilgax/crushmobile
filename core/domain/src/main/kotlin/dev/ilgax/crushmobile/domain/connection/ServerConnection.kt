@@ -192,10 +192,13 @@ public class ServerConnection(
             permissionMode = permissionMode, agentInit = AgentInit.Interactive,
         )
         val socket = checkNotNull(socketPath) { "not connected" }
-        val session = WorkspaceSession(conn, api, scope) { ws ->
+        val session = WorkspaceSession(conn, api, scope, files = { ws ->
             val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
             SshConfigFileSource(transport, launcher, socket) { ws.workspace.value?.dataDir to ws.path }
-        }
+        }, commandFiles = { ws ->
+            val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
+            SshCommandFileSource(launcher, socket) { ws.workspace.value?.dataDir to ws.path }
+        })
         // Subscribe to events before the stream attaches: the flow has no replay.
         session.start()
         try {

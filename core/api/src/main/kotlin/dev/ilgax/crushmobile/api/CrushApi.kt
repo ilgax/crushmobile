@@ -114,7 +114,14 @@ public enum class Route(public val method: String, public val template: String) 
     PINENTRY_ANSWER("POST", "/v1/workspaces/{id}/pinentry/answer"),
     PINENTRY_CANCEL("POST", "/v1/workspaces/{id}/pinentry/cancel"),
     SSH_ANSWER("POST", "/v1/workspaces/{id}/ssh/answer"),
-    SSH_CANCEL("POST", "/v1/workspaces/{id}/ssh/cancel");
+    SSH_CANCEL("POST", "/v1/workspaces/{id}/ssh/cancel"),
+    SET_MAIN_AGENT("POST", "/v1/workspaces/{id}/agent/main"),
+    PROJECT_NEEDS_INIT("GET", "/v1/workspaces/{id}/project/needs-init"),
+    PROJECT_INIT("POST", "/v1/workspaces/{id}/project/init"),
+    PROJECT_INIT_PROMPT("GET", "/v1/workspaces/{id}/project/init-prompt"),
+    READ_SKILL("POST", "/v1/workspaces/{id}/skills/read"),
+    MCP_PROMPTS("GET", "/v1/workspaces/{id}/mcp/prompts"),
+    MCP_GET_PROMPT("POST", "/v1/workspaces/{id}/mcp/get-prompt");
 
     /** True for `/v1/workspaces/{id}...` (everything except creating a workspace). */
     public val isWorkspaceScoped: Boolean get() = template.startsWith("/v1/workspaces/{id}")
@@ -380,6 +387,42 @@ public class CrushApi(
     /** Rebuilds the agent with the current config (`UpdateAgentModel`), e.g. after a model or provider change. */
     public suspend fun updateAgent(workspaceId: String) { call(Route.UPDATE_AGENT, mapOf("id" to workspaceId)) }
 
+    /** Switches the workspace's main agent: `coder` or `plan` (the TUI's Shift+Tab). The server refuses while a run is active (409). */
+    public suspend fun setMainAgent(workspaceId: String, agentId: String) {
+        call(Route.SET_MAIN_AGENT, mapOf("id" to workspaceId), body = buildJsonObject { put("agent_id", agentId) }.toString())
+    }
+
+    /** True when the project has not been initialized yet (no Crush context file and not marked). */
+    public suspend fun projectNeedsInit(workspaceId: String): Boolean =
+        call(Route.PROJECT_NEEDS_INIT, mapOf("id" to workspaceId), serializer = dev.ilgax.crushmobile.api.model.ProjectNeedsInitResponse.serializer()).needsInit
+
+    /** Marks the project initialized, so the prompt is not offered again. */
+    public suspend fun markProjectInitialized(workspaceId: String) { call(Route.PROJECT_INIT, mapOf("id" to workspaceId)) }
+
+    /** The prompt that asks the agent to write the project's context file. */
+    public suspend fun projectInitPrompt(workspaceId: String): String =
+        call(Route.PROJECT_INIT_PROMPT, mapOf("id" to workspaceId), serializer = dev.ilgax.crushmobile.api.model.ProjectInitPromptResponse.serializer()).prompt
+
+    /** The body of a skill (`skills/read`) with its description, as the TUI's "attach skill" reads it. */
+    public suspend fun readSkill(workspaceId: String, skillId: String): dev.ilgax.crushmobile.api.model.ReadSkillResponse =
+        call(
+            Route.READ_SKILL, mapOf("id" to workspaceId),
+            body = buildJsonObject { put("skill_id", skillId) }.toString(),
+            serializer = dev.ilgax.crushmobile.api.model.ReadSkillResponse.serializer(),
+        )
+
+    /** The prompts the connected MCP servers offer. */
+    public suspend fun mcpPrompts(workspaceId: String): List<dev.ilgax.crushmobile.api.model.MCPPrompt> =
+        call(Route.MCP_PROMPTS, mapOf("id" to workspaceId), serializer = listSer<dev.ilgax.crushmobile.api.model.MCPPrompt>().nullable).orEmpty()
+
+    /** Renders an MCP prompt with [args] (argument id to value) into the text to send. */
+    public suspend fun mcpGetPrompt(workspaceId: String, clientId: String, promptId: String, args: Map<String, String>): String =
+        call(
+            Route.MCP_GET_PROMPT, mapOf("id" to workspaceId),
+            body = json.encodeToString(dev.ilgax.crushmobile.api.model.MCPGetPromptRequest.serializer(), dev.ilgax.crushmobile.api.model.MCPGetPromptRequest(clientId, promptId, args)),
+            serializer = dev.ilgax.crushmobile.api.model.MCPGetPromptResponse.serializer(),
+        ).prompt
+
     /** Sets the runtime permission mode: `normal`, `yolo` or `sysadmin`. */
     public suspend fun setPermissionMode(workspaceId: String, mode: String) {
         call(Route.SET_PERMISSION_MODE, mapOf("id" to workspaceId), body = buildJsonObject { put("mode", mode) }.toString())
@@ -446,8 +489,9 @@ public class CrushApi(
         runId: String,
         prompt: String,
         attachments: List<dev.ilgax.crushmobile.api.model.Attachment> = emptyList(),
+        hidden: Boolean = false,
     ) {
-        val msg = AgentMessage(sessionId = sessionId, runId = runId, prompt = prompt, attachments = attachments)
+        val msg = AgentMessage(hiddenUserMessage = hidden.takeIf { it }, sessionId = sessionId, runId = runId, prompt = prompt, attachments = attachments)
         call(Route.SEND_PROMPT, mapOf("id" to workspaceId), body = json.encodeToString(AgentMessage.serializer(), msg))
     }
 

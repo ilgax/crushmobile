@@ -71,9 +71,19 @@ fun ChatScreen(
     hyperSignIn: HyperSignIn?,
     onUsePrism: () -> Unit,
     onCloseSignIn: () -> Unit,
+    onNewSession: () -> Unit,
+    onSessionSettings: () -> Unit,
+    onInitialize: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val state by chat.state.collectAsStateWithLifecycle()
+    val modes by chat.modes.collectAsStateWithLifecycle()
+    val config by workspace.config.collectAsStateWithLifecycle()
+    val choices = dev.ilgax.crushmobile.feature.crushsettings.rememberChoices(workspace, (config as? kotlinx.serialization.json.JsonObject)?.get("providers"))
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val slash = rememberSlashHost(chat, workspace, state, modes, config, choices, onNewSession, onSessionSettings, onInitialize) { msg ->
+        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
     val agentError by workspace.agentError.collectAsStateWithLifecycle()
     val touchHint by workspace.touchHint.collectAsStateWithLifecycle()
     val items = remember(state.messages, state.toolOutput, state.permissions, state.nested) {
@@ -105,17 +115,32 @@ fun ChatScreen(
         state.error?.let {
             Banner(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = BannerKind.Error, onDismiss = chat::clearError)
         }
+        state.notice?.let {
+            Banner(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = BannerKind.Info, onDismiss = chat::clearNotice)
+        }
         touchHint?.let {
             Banner(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = BannerKind.Warning)
         }
         agentError?.let { AgentNotReady(it.message.orEmpty(), onRetryAgent, onOpenTerminal, onUsePrism) }
+        if (state.planCardOpen && modes.input == dev.ilgax.crushmobile.domain.chat.InputMode.Plan) {
+            Box(Modifier.padding(horizontal = 12.dp)) {
+                PlanHandoffCard(
+                    onStart = { chat.startCoding(false) }, onYolo = { chat.startCoding(true) },
+                    onRevise = chat::revisePlan, onDismiss = chat::dismissPlanCard,
+                )
+            }
+        }
         Composer(
             state = state, enabled = agentError == null,
             model = state.model?.let { listOfNotNull(it.name, it.provider).joinToString(" · ") },
             cost = state.session?.cost?.takeIf { it > 0 },
             onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue, onWarn = chat::reportWarning,
             loadHistory = chat::history,
+            modes = modes, onMode = chat::switchMode, slash = slash,
             pills = {
+                if (state.planReady && !state.planCardOpen && modes.input == dev.ilgax.crushmobile.domain.chat.InputMode.Plan) {
+                    Row(Modifier.padding(bottom = 6.dp)) { androidx.compose.material3.AssistChip({ chat.reopenPlanCard() }, { Text("Plan ready: start coding?") }) }
+                }
                 if (changedFiles > 0 || running.isNotEmpty() || state.runningJobs > 0) {
                     Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (changedFiles > 0) androidx.compose.material3.AssistChip({ onOpenFiles() }, { Text("$changedFiles ${if (changedFiles == 1) "file" else "files"} changed") })
@@ -193,5 +218,66 @@ private fun AgentNotReady(message: String, onRetry: () -> Unit, onTerminal: () -
             }
             OutlinedButton(onTerminal) { Text("Open terminal") }
         }
+    }
+}
+
+/** The actions behind the `/` list (D54): each runs what the app's own screens run for the same job. */
+@Composable
+private fun rememberSlashHost(
+    chat: ChatController, workspace: WorkspaceSession, state: dev.ilgax.crushmobile.domain.chat.ChatState,
+    modes: dev.ilgax.crushmobile.domain.chat.ModeState, config: kotlinx.serialization.json.JsonElement?,
+    choices: List<dev.ilgax.crushmobile.feature.crushsettings.ModelChoice>,
+    onNewSession: () -> Unit, onSessionSettings: () -> Unit, onInitialize: () -> Unit, toast: (String) -> Unit,
+): SlashHost {
+    val scope = rememberCoroutineScope()
+    val latest = androidx.compose.runtime.rememberUpdatedState(Triple(state, modes, Pair(config, choices)))
+    return remember(chat, workspace) {
+        fun large(): kotlinx.serialization.json.JsonObject? =
+            (((latest.value.third.first as? kotlinx.serialization.json.JsonObject)?.get("models") as? kotlinx.serialization.json.JsonObject)?.get("large")) as? kotlinx.serialization.json.JsonObject
+        fun prim(o: kotlinx.serialization.json.JsonObject?, k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+        // The TUI offers the toggle for models that think without effort levels.
+        fun thinking(): dev.ilgax.crushmobile.domain.chat.SlashCatalog.Thinking? {
+            val sel = large()
+            val cur = latest.value.third.second.firstOrNull { it.provider == prim(sel, "provider") && it.id == prim(sel, "model") }
+            return if (cur != null && cur.thinking && cur.efforts.isEmpty()) {
+                dev.ilgax.crushmobile.domain.chat.SlashCatalog.Thinking((sel?.get("think") as? kotlinx.serialization.json.JsonPrimitive)?.content == "true")
+            } else null
+        }
+        SlashHost(
+            load = {
+                val (skills, prompts) = workspace.slashSources()
+                dev.ilgax.crushmobile.domain.chat.SlashCatalog.build(skills, prompts, thinking(), hasSession = true, modes = latest.value.second, custom = workspace.customCommands())
+            },
+            run = { kind ->
+                val busy = latest.value.first.busy
+                fun report(block: suspend () -> String) = scope.launch {
+                    toast(try { block() } catch (e: java.io.IOException) { e.message ?: "Failed" })
+                }
+                when (kind) {
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.NewSession -> onNewSession()
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.SwitchModel -> onSessionSettings()
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.Summarize ->
+                        if (busy) toast("Agent is busy, please wait before summarizing session...")
+                        else report { workspace.withApi { a, id -> a.summarizeSession(id, chat.sessionId) }; "Summarized." }
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.ToggleThinking -> report {
+                        val sel = large() ?: throw java.io.IOException("agent configuration not found")
+                        val on = thinking()?.on == true
+                        workspace.withApi { a, id ->
+                            a.setPreferredModel(id, dev.ilgax.crushmobile.domain.settings.ConfigScope.Global.wire, "large", kotlinx.serialization.json.JsonObject(sel + ("think" to kotlinx.serialization.json.JsonPrimitive(!on))))
+                            a.updateAgent(id)
+                        }
+                        if (on) "Thinking mode disabled" else "Thinking mode enabled"
+                    }
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.TogglePlan ->
+                        chat.switchMode(if (latest.value.second.input == dev.ilgax.crushmobile.domain.chat.InputMode.Plan) dev.ilgax.crushmobile.domain.workspace.ModeAction.Code else dev.ilgax.crushmobile.domain.workspace.ModeAction.Plan)
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.ToggleYolo -> chat.switchMode(dev.ilgax.crushmobile.domain.workspace.ModeAction.Yolo)
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.ToggleSysadmin -> chat.switchMode(dev.ilgax.crushmobile.domain.workspace.ModeAction.Sysadmin)
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.Initialize ->
+                        if (busy) toast("Agent is busy, please wait before initializing the project...") else onInitialize()
+                }
+            },
+            skill = { skill, id -> workspace.skillAttachment(skill, id) },
+            mcpText = { p, args -> workspace.mcpPromptText(p, args) },
+        )
     }
 }

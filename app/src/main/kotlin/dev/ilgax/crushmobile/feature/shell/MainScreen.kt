@@ -212,6 +212,7 @@ private fun ConnectedChat(
                 it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = dev.ilgax.crushmobile.ui.components.BannerKind.Warning,
             )
         }
+        (workspace as? WorkspaceUi.Open)?.let { UpdateBanner(it.session) }
         when (workspace) {
             null -> WorkspaceChooser(vm)
             is WorkspaceUi.Opening -> LoadingState("Opening ${workspace.path}")
@@ -229,10 +230,15 @@ private fun ConnectedChat(
                     chat = chat, workspace = workspace.session, changedFiles = changedFiles, onOpenFiles = onOpenFiles,
                     onOpenTerminal = { vm.selectTab(Tab.Terminal) }, onRetryAgent = vm::retryAgent,
                     hyperSignIn = hyperSignIn, onUsePrism = vm::startHyperSignIn, onCloseSignIn = vm::closeHyperSignIn,
+                    onNewSession = vm::newSession, onSessionSettings = { sessionId?.let(vm::openSessionSettings) },
+                    onInitialize = vm::initializeProject,
                 )
             }
         }
-        (workspace as? WorkspaceUi.Open)?.let { dev.ilgax.crushmobile.feature.chat.CredentialHost(it.session) }
+        (workspace as? WorkspaceUi.Open)?.let {
+            dev.ilgax.crushmobile.feature.chat.CredentialHost(it.session)
+            InitProjectDialog(it.session, onYes = vm::initializeProject, onNo = vm::skipInitialize)
+        }
     }
 }
 
