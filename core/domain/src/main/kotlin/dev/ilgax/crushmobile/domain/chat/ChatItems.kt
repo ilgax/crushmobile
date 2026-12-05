@@ -26,7 +26,38 @@ public data class ToolItem(
     val output: String?,
     val diff: Diff?,
     val file: String?,
+    /** The parsed call input and the parsed result metadata (D53), for the per-tool bodies. */
+    val params: JsonObject? = null,
+    val meta: JsonObject? = null,
+    val isError: Boolean = false,
+    /** When the call first appeared and when its result was recorded (Unix ms), for the elapsed timer. */
+    val startedAtMs: Long? = null,
+    val finishedAtMs: Long? = null,
+    /** An image the tool returned (base64 data and its MIME type). */
+    val image: ToolImage? = null,
+    /** The hooks that ran for this call (`metadata.hook`). */
+    val hooks: List<HookRun> = emptyList(),
+    /** The tools a sub-agent ran, live (agent, agent_dispatch and agentic_fetch calls). */
+    val nested: List<ToolItem> = emptyList(),
+    /** The child session behind a sub-agent call, which the app opens as its own page. */
+    val childSessionId: String? = null,
+    /** The label of an `agent_dispatch` call, and whether its sub-agent has not reported back yet. */
+    val dispatchLabel: String? = null,
+    val dispatchRunning: Boolean = false,
 )
+
+public data class ToolImage(val data: String, val mimeType: String)
+
+/** One hook that ran for a tool call, with its decision. */
+public data class HookRun(val name: String, val matcher: String?, val decision: String, val reason: String?)
+
+/** The model and time line under a finished reply. */
+public data class ReplyFooter(val model: String, val provider: String?, val seconds: Long?)
+
+/** A finish the model did not complete normally; mirrors the TUI's REFUSED and TRUNCATED banners. */
+public data class ReplyNotice(val tag: String, val title: String, val details: String)
+
+public data class UserImage(val name: String, val mimeType: String, val data: String)
 
 public sealed interface Block {
     public data class Text(val text: String) : Block
@@ -37,7 +68,23 @@ public sealed interface Block {
 public sealed interface ChatItem {
     public val key: String
 
-    public data class User(override val key: String, val text: String, val attachments: List<String>) : ChatItem
+    public data class User(
+        override val key: String,
+        val text: String,
+        val attachments: List<String>,
+        /** Image attachments, shown as thumbnails (D53); also listed by name in [attachments]. */
+        val images: List<UserImage> = emptyList(),
+    ) : ChatItem
+
+    /** What a detached sub-agent or a finished background job reported back (a user-role message part). */
+    public data class Report(
+        override val key: String,
+        val job: Boolean,
+        val label: String,
+        val output: String,
+        val failed: Boolean,
+        val model: String?,
+    ) : ChatItem
     public data class Assistant(
         override val key: String,
         val blocks: List<Block>,
@@ -46,6 +93,8 @@ public sealed interface ChatItem {
         val model: String?,
         /** Why it ended, when abnormally (`error`, `canceled`, `permission_denied`) plus any message. */
         val problem: String?,
+        val footer: ReplyFooter? = null,
+        val notice: ReplyNotice? = null,
     ) : ChatItem
 }
 
@@ -55,25 +104,94 @@ public object ChatItems {
         messages: List<Message>,
         toolOutput: Map<String, String> = emptyMap(),
         permissions: List<PermissionRequest> = emptyList(),
+        /** Transcripts of child sessions by id (`messageId$$toolCallId`), for the nested tools of sub-agents. */
+        nested: Map<String, List<Message>> = emptyMap(),
     ): List<ChatItem> {
-        val results = HashMap<String, ToolResult>()
-        for (m in messages) for (p in m.parts) if (p is ContentPart.ToolResultPart) results[p.value.toolCallId] = p.value
-        val awaiting = permissions.map { it.toolCallId }.toSet()
+        val ctx = Ctx(messages, toolOutput, permissions.map { it.toolCallId }.toSet(), nested)
         val out = ArrayList<ChatItem>()
+        var lastUserAt = 0L
         for (m in messages) {
             when (m.role) {
                 "user" -> {
-                    val text = m.parts.filterIsInstance<ContentPart.Text>().joinToString("\n") { it.value.text }
-                    val files = m.parts.filterIsInstance<ContentPart.Binary>().map { it.value.path.ifBlank { "attachment" } }
-                    if (text.isNotBlank() || files.isNotEmpty()) out += ChatItem.User(m.id, text, files)
+                    lastUserAt = m.createdAt
+                    val reports = m.parts.filterIsInstance<ContentPart.SubAgent>()
+                    if (reports.isNotEmpty()) {
+                        reports.forEachIndexed { i, r ->
+                            out += ChatItem.Report("${m.id}#$i", r.value.job != null, r.value.label, r.value.output, r.value.failed == true, r.value.model)
+                        }
+                        continue
+                    }
+                    val text = m.parts.filterIsInstance<ContentPart.Text>().filter { it.value.hidden != true }.joinToString("\n") { it.value.text }
+                    val bins = m.parts.filterIsInstance<ContentPart.Binary>().map { it.value }
+                    val files = bins.map { it.path.ifBlank { "attachment" } }
+                    val images = bins.filter { it.mimeType.startsWith("image/") && it.data.isNotEmpty() }
+                        .map { UserImage(it.path.ifBlank { "image" }, it.mimeType, it.data) }
+                    if (text.isNotBlank() || files.isNotEmpty()) out += ChatItem.User(m.id, text, files, images)
                 }
-                "assistant" -> assistant(m, results, toolOutput, awaiting)?.let { out += it }
+                "assistant" -> assistant(m, ctx, lastUserAt)?.let { out += it }
             }
         }
         return out
     }
 
-    private fun assistant(m: Message, results: Map<String, ToolResult>, live: Map<String, String>, awaiting: Set<String>): ChatItem.Assistant? {
+    /** Dispatched sub-agents of the transcript (`agent_dispatch` calls) with whether each still works, oldest first. */
+    public fun dispatches(messages: List<Message>): List<Dispatch> {
+        val reported = HashSet<String>()
+        val calls = ArrayList<Pair<ToolCall, String>>()
+        val results = HashMap<String, ToolResult>()
+        for (m in messages) for (p in m.parts) {
+            when (p) {
+                is ContentPart.SubAgent -> if (p.value.job == null) reported += p.value.label
+                is ContentPart.ToolResultPart -> results[p.value.toolCallId] = p.value
+                is ContentPart.ToolCallPart -> if (p.value.name == AGENT_DISPATCH) calls += p.value to m.id
+                else -> {}
+            }
+        }
+        return calls.mapNotNull { (c, messageId) ->
+            // The server names the sub-agent it starts (the report carries that name), so the result's label wins over the asked-for one.
+            val label = parseInput(results[c.id]?.metadata.orEmpty()).str("label") ?: parseInput(c.input).str("label") ?: return@mapNotNull null
+            val failed = results[c.id]?.isError == true
+            if (failed) null else Dispatch(c.id, label, running = label !in reported, startedAtMs = c.startedAtMs, childSessionId = "$messageId\$\$${c.id}")
+        }
+    }
+
+    public data class Dispatch(val callId: String, val label: String, val running: Boolean, val startedAtMs: Long?, val childSessionId: String)
+
+    private class Ctx(
+        messages: List<Message>,
+        val live: Map<String, String>,
+        val awaiting: Set<String>,
+        val nested: Map<String, List<Message>>,
+    ) {
+        val results = HashMap<String, ToolResult>()
+        val reported = HashSet<String>()
+
+        init {
+            for (m in messages) for (p in m.parts) {
+                if (p is ContentPart.ToolResultPart) results[p.value.toolCallId] = p.value
+                if (p is ContentPart.SubAgent && p.value.job == null) reported += p.value.label
+            }
+        }
+    }
+
+    private const val AGENT_DISPATCH = "agent_dispatch"
+    private val NESTING = setOf("agent", AGENT_DISPATCH, "agentic_fetch")
+
+    private fun finishNotice(f: dev.ilgax.crushmobile.api.model.Finish?): ReplyNotice? = when (f?.reason) {
+        "content_filter" -> ReplyNotice(
+            "REFUSED", f.message?.takeIf { it.isNotBlank() } ?: "Model refused to continue",
+            f.details?.takeIf { it.isNotBlank() }
+                ?: "The provider's safety classifier stopped this response before any usable content was produced. Rephrase the request, start a fresh session, or try a different model.",
+        )
+        "max_tokens" -> ReplyNotice(
+            "TRUNCATED", f.message?.takeIf { it.isNotBlank() } ?: "Response cut off at the token limit",
+            f.details?.takeIf { it.isNotBlank() }
+                ?: "The model reached its output token limit and stopped mid-response. Raise the model's max tokens to get the full answer, or retry with a narrower request.",
+        )
+        else -> null
+    }
+
+    private fun assistant(m: Message, ctx: Ctx, lastUserAt: Long): ChatItem.Assistant? {
         val finish = m.parts.firstNotNullOfOrNull { (it as? ContentPart.FinishPart)?.value }
         val blocks = ArrayList<Block>()
         for (p in m.parts) {
@@ -83,7 +201,7 @@ public object ChatItems {
                     blocks += Block.Reasoning(v.thinking, v.finishedAt != null && v.finishedAt != 0L, duration(v.startedAt, v.finishedAt))
                 }
                 is ContentPart.Text -> if (p.value.text.isNotBlank() && p.value.hidden != true) blocks += Block.Text(p.value.text)
-                is ContentPart.ToolCallPart -> blocks += Block.Tool(tool(p.value, results[p.value.id], live[p.value.id], p.value.id in awaiting, finish?.reason))
+                is ContentPart.ToolCallPart -> blocks += Block.Tool(tool(m.id, p.value, ctx, finish?.reason))
                 else -> {}
             }
         }
@@ -94,14 +212,26 @@ public object ChatItems {
             "permission_denied" -> "Permission denied"
             else -> null
         }
-        if (blocks.isEmpty() && problem == null && finish != null) return null // an empty finished turn: nothing to show
-        return ChatItem.Assistant(m.id, blocks, streaming = finish == null, model = m.modelName ?: m.model.ifBlank { null }, problem = problem)
+        val notice = finishNotice(finish)
+        if (blocks.isEmpty() && problem == null && notice == null && finish != null) return null // an empty finished turn: nothing to show
+        // The footer closes a turn that ended for good (the TUI's AssistantInfoItem): a normal end or a truncation.
+        val footer = if (finish != null && (finish.reason == "end_turn" || finish.reason == "max_tokens")) {
+            val seconds = if (lastUserAt > 0 && finish.time >= lastUserAt) finish.time - lastUserAt else null
+            ReplyFooter(m.modelName?.takeIf { it.isNotBlank() } ?: m.model.ifBlank { "Unknown Model" }, m.provider.ifBlank { null }, seconds)
+        } else null
+        return ChatItem.Assistant(
+            m.id, blocks, streaming = finish == null, model = m.modelName ?: m.model.ifBlank { null }, problem = problem,
+            footer = footer, notice = notice,
+        )
     }
 
     private fun duration(start: Long?, end: Long?): Long? =
         if (start != null && end != null && start > 0 && end >= start) (end - start) * 1000 else null // Crush stores seconds
 
-    private fun tool(call: ToolCall, result: ToolResult?, live: String?, awaiting: Boolean, finishReason: String?): ToolItem {
+    private fun tool(messageId: String, call: ToolCall, ctx: Ctx, finishReason: String?, depth: Int = 0): ToolItem {
+        val result = ctx.results[call.id]
+        val live = ctx.live[call.id]
+        val awaiting = call.id in ctx.awaiting
         val input = parseInput(call.input)
         val status = when {
             result != null -> if (result.isError) ToolStatus.Failed else ToolStatus.Done
@@ -111,11 +241,35 @@ public object ChatItems {
             else -> ToolStatus.Running
         }
         val file = input.str("file_path") ?: input.str("path")
+        val meta = result?.metadata?.takeIf { it.isNotBlank() }?.let(::parseInput)
+        val image = result?.data?.takeIf { it.isNotEmpty() && result.mimeType?.startsWith("image/") == true }?.let { ToolImage(it, result.mimeType.orEmpty()) }
+        val childId = if (call.name in NESTING) "$messageId\$\$${call.id}" else null
+        val child = childId?.let { ctx.nested[it] }
+        val nestedTools = if (child != null && depth < 6) {
+            val sub = Ctx(child, ctx.live, ctx.awaiting, ctx.nested)
+            child.filter { it.role == "assistant" }.flatMap { cm ->
+                val f = cm.parts.firstNotNullOfOrNull { (it as? ContentPart.FinishPart)?.value }?.reason
+                cm.parts.filterIsInstance<ContentPart.ToolCallPart>().map { tool(cm.id, it.value, sub, f, depth + 1) }
+            }
+        } else emptyList()
+        val label = if (call.name == AGENT_DISPATCH) meta.str("label") ?: input.str("label") else null
         return ToolItem(
             callId = call.id, name = call.name, summary = summary(call.name, input, call.input), status = status,
             input = prettyInput(call.input), output = result?.content?.takeIf { it.isNotBlank() } ?: live,
             diff = diffFor(call.name, input, result), file = file,
+            params = input, meta = meta, isError = result?.isError == true,
+            startedAtMs = call.startedAtMs, finishedAtMs = result?.finishedAtMs, image = image,
+            hooks = hooksOf(meta), nested = nestedTools, childSessionId = childId?.takeIf { call.name in NESTING },
+            dispatchLabel = label, dispatchRunning = label != null && label !in ctx.reported && result?.isError != true && status != ToolStatus.Cancelled,
         )
+    }
+
+    private fun hooksOf(meta: JsonObject?): List<HookRun> {
+        val arr = ((meta?.get("hook") as? JsonObject)?.get("hooks") as? kotlinx.serialization.json.JsonArray) ?: return emptyList()
+        return arr.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            HookRun(o.str("name").orEmpty(), o.str("matcher"), o.str("decision").orEmpty(), o.str("reason"))
+        }
     }
 
     private fun JsonObject?.str(k: String): String? = (this?.get(k) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

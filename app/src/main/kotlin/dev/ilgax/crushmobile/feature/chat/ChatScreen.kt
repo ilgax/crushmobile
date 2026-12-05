@@ -64,6 +64,8 @@ import dev.ilgax.crushmobile.ui.theme.crush
 fun ChatScreen(
     chat: ChatController,
     workspace: WorkspaceSession,
+    changedFiles: Int,
+    onOpenFiles: () -> Unit,
     onOpenTerminal: () -> Unit,
     onRetryAgent: () -> Unit,
     hyperSignIn: HyperSignIn?,
@@ -74,10 +76,18 @@ fun ChatScreen(
     val state by chat.state.collectAsStateWithLifecycle()
     val agentError by workspace.agentError.collectAsStateWithLifecycle()
     val touchHint by workspace.touchHint.collectAsStateWithLifecycle()
-    val items = remember(state.messages, state.toolOutput, state.permissions) {
-        ChatItems.build(state.messages, state.toolOutput, state.permissions)
+    val items = remember(state.messages, state.toolOutput, state.permissions, state.nested) {
+        ChatItems.build(state.messages, state.toolOutput, state.permissions, state.nested)
     }
 
+    val dispatches = remember(state.messages) { ChatItems.dispatches(state.messages) }
+    val running = dispatches.filter { it.running }
+    val stack = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var agentsSheet by remember { mutableStateOf(false) }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalWorkspaceRoot provides workspace.path,
+        LocalOpenSubAgent provides { id -> stack.add(id) },
+    ) {
     Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.weight(1f)) {
             when {
@@ -103,11 +113,26 @@ fun ChatScreen(
             state = state, enabled = agentError == null,
             model = state.model?.let { listOfNotNull(it.name, it.provider).joinToString(" · ") },
             cost = state.session?.cost?.takeIf { it > 0 },
-            onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue,
+            onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue, onWarn = chat::reportWarning,
             loadHistory = chat::history,
+            pills = {
+                if (changedFiles > 0 || running.isNotEmpty() || state.runningJobs > 0) {
+                    Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (changedFiles > 0) androidx.compose.material3.AssistChip({ onOpenFiles() }, { Text("$changedFiles ${if (changedFiles == 1) "file" else "files"} changed") })
+                        if (running.isNotEmpty()) androidx.compose.material3.AssistChip({ agentsSheet = true }, { Text("${running.size} ${if (running.size == 1) "sub-agent" else "sub-agents"} running") })
+                        if (state.runningJobs > 0) InfoPill("${state.runningJobs} ${if (state.runningJobs == 1) "job" else "jobs"} running", busy = true)
+                    }
+                }
+            },
         )
     }
 
+        // A sub-agent's own transcript, pushed over the chat; Back pops (D53).
+        stack.lastOrNull()?.let { id ->
+            SubAgentPage(id, state, onBack = { stack.removeAt(stack.lastIndex) }) { items -> MessageList(items, streaming = state.busy) }
+        }
+    }
+    if (agentsSheet) AgentsSheet(dispatches, onOpen = { stack.add(it) }, onDismiss = { agentsSheet = false })
     hyperSignIn?.let { HyperSignInSheet(it, onClose = onCloseSignIn) }
     state.permissions.firstOrNull()?.let { PermissionSheet(it, onAnswer = { a -> chat.grant(it, a) }) }
     state.question?.let { q ->
@@ -139,6 +164,7 @@ private fun MessageList(items: List<ChatItem>, streaming: Boolean) {
             when (item) {
                 is ChatItem.User -> UserBubble(item)
                 is ChatItem.Assistant -> AssistantView(item)
+                is ChatItem.Report -> ReportCard(item)
             }
         }
     }

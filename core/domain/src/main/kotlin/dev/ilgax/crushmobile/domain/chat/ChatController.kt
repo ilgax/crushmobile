@@ -46,7 +46,11 @@ public class ChatController internal constructor(
                 _state.update { ChatReducer.reduce(it, e) }
                 if (e is CrushEvent.Reconnected) runCatching { load() }
                 // A turn ending or a session change moves the server's queue: look again (D52).
-                if (e is CrushEvent.RunCompleted && e.run.sessionId == sessionId) scope.launch { refreshQueue() }
+                if (e is CrushEvent.RunCompleted && e.run.sessionId == sessionId) scope.launch { refreshQueue(); refreshJobs() }
+                // A shell started or a job tool ran: the background-job count may have moved.
+                if (e is CrushEvent.MessageChanged && e.message.sessionId == sessionId && e.message.parts.any {
+                        it is dev.ilgax.crushmobile.api.model.ContentPart.ToolResultPart && (it.value.name == "bash" || it.value.name.startsWith("job_"))
+                    }) scope.launch { refreshJobs() }
             }
         }
     }
@@ -54,7 +58,7 @@ public class ChatController internal constructor(
     /** Stops following the session. */
     public fun stop() { job?.cancel() }
 
-    internal fun reportWarning(text: String) { _state.update { it.copy(error = text) } }
+    public fun reportWarning(text: String) { _state.update { it.copy(error = text) } }
 
     /** (Re)loads messages and the session's busy flag and model. */
     public suspend fun load() {
@@ -74,11 +78,63 @@ public class ChatController internal constructor(
                 )
             }
             refreshQueue()
+            loadNested(msgs)
+            refreshFiles()
+            refreshJobs()
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
             _state.update { it.copy(loadError = e.message ?: "Could not load the session") }
         }
+    }
+
+    /** Reads the transcripts of sub-agent sessions level by level, as the TUI does (a failed or empty read is skipped). */
+    private suspend fun loadNested(root: List<dev.ilgax.crushmobile.api.model.Message>) {
+        val seen = HashSet<String>()
+        var level = nestedIds(root)
+        while (level.isNotEmpty()) {
+            val fresh = level.filter { seen.add(it) }
+            val fetched = fresh.map { id ->
+                id to runCatching { connection.withWorkspace { api.listMessages(it, id) } }.getOrDefault(emptyList())
+            }.filter { it.second.isNotEmpty() }
+            if (fetched.isEmpty()) return
+            _state.update { cur ->
+                cur.copy(nested = cur.nested + fetched.associate { (id, msgs) ->
+                    // keep anything newer that arrived as an event while we were reading
+                    id to msgs.fold(cur.nested[id].orEmpty()) { acc, m -> if (acc.any { it.id == m.id && it.updatedAt > m.updatedAt }) acc else ChatReducer.upsert(acc, m) }
+                })
+            }
+            level = fetched.flatMap { nestedIds(it.second) }
+        }
+    }
+
+    private fun nestedIds(msgs: List<dev.ilgax.crushmobile.api.model.Message>): List<String> = msgs.filter { it.role == "assistant" }.flatMap { m ->
+        m.parts.filterIsInstance<dev.ilgax.crushmobile.api.model.ContentPart.ToolCallPart>()
+            .filter { it.value.name in NESTING_TOOLS }.map { "${m.id}$$${it.value.id}" }
+    }
+
+    /** Loads the files the session changed (`sessions/{sid}/history`). */
+    public suspend fun refreshFiles() {
+        val list = try {
+            connection.withWorkspace { api.sessionHistory(it, sessionId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            return
+        }
+        _state.update { cur -> cur.copy(files = list.fold(cur.files) { acc, f -> acc.filter { it.id != f.id } + f }) }
+    }
+
+    /** Counts the background shells running for the session (`jobs/running`). */
+    public suspend fun refreshJobs() {
+        val n = try {
+            connection.withWorkspace { api.runningJobs(it, sessionId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            return
+        }
+        _state.update { it.copy(runningJobs = n) }
     }
 
     private var queueGen = 0
@@ -101,9 +157,9 @@ public class ChatController internal constructor(
      * Sends [prompt]. While a run is active it is queued behind it, as the TUI does: it shows in the queue pill
      * at once and the agent takes it when the turn ends. The reply streams in through [state].
      */
-    public fun send(prompt: String) {
+    public fun send(prompt: String, attachments: List<PendingAttachment> = emptyList()) {
         val text = prompt.trim()
-        if (text.isEmpty()) return
+        if (!AttachmentRules.canSend(text, attachments)) return
         queueGen++
         var pendingId: Long? = null
         _state.update { cur ->
@@ -112,7 +168,7 @@ public class ChatController internal constructor(
         }
         scope.launch {
             try {
-                connection.withWorkspace { api.sendPrompt(it, sessionId, UUID.randomUUID().toString(), text) }
+                connection.withWorkspace { api.sendPrompt(it, sessionId, UUID.randomUUID().toString(), text, attachments.map { a -> a.toWire() }) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -221,6 +277,7 @@ public class ChatController internal constructor(
 
     internal companion object {
         const val CANCEL_WINDOW_MS = 2_000L
+        val NESTING_TOOLS = setOf("agent", "agent_dispatch", "agentic_fetch")
         const val HISTORY_LIMIT = 200
 
         fun modelOf(a: AgentSession): ModelInfo? = modelInfo(a.model, a.modelCfg)
@@ -230,7 +287,10 @@ public class ChatController internal constructor(
             val sel = cfg?.takeIf { it is JsonObject }?.let { runCatching { CrushJson.decodeFromJsonElement(SelectedModel.serializer(), it) }.getOrNull() }
             val name = ((model as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: sel?.model?.takeIf { it.isNotBlank() } ?: return null
-            return ModelInfo(name, sel?.provider?.takeIf { it.isNotBlank() })
+            val caps = (model as? JsonObject)?.get("capabilities") as? JsonObject
+            fun flag(k: String) = (caps?.get(k) as? JsonPrimitive)?.contentOrNull == "true"
+            val max = ((model as? JsonObject)?.get("max_attachments") as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+            return ModelInfo(name, sel?.provider?.takeIf { it.isNotBlank() }, flag("vision"), flag("audio"), max)
         }
     }
 }

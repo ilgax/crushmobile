@@ -290,4 +290,97 @@ class MockLlmE2ETest {
         assertTrue("mind the contrast" in result, "note reached the model: $result")
         conn.close()
     }
+
+    @Test
+    fun `attachments reach the model and are stored with the user message`() = runBlocking {
+        val (s, m) = setup { _, _ -> MockLlm.Reply.Text("seen") }
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "normal")
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        val session = api.createSession(ws.id, "att")
+        conn.setCurrentSession(session.id)
+        val b64 = java.util.Base64.getEncoder()
+        val note = dev.ilgax.crushmobile.api.model.Attachment(
+            filePath = "paste_1.txt", fileName = "paste_1.txt", mimeType = "text/plain; charset=utf-8",
+            content = b64.encodeToString("secret-attachment-text".toByteArray()),
+        )
+        val png = dev.ilgax.crushmobile.api.model.Attachment(
+            filePath = "pic.png", fileName = "pic.png", mimeType = "image/png", content = b64.encodeToString(byteArrayOf(1, 2, 3, 4)),
+        )
+        api.sendPrompt(ws.id, session.id, "run-att-1", "look at these", listOf(note, png))
+        probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-att-1" } }
+        assertTrue(m.agentRequests.first().toString().contains("secret-attachment-text"), "the text attachment is in the model request")
+        val user = api.listMessages(ws.id, session.id).first { it.role == "user" }
+        val bins = user.parts.filterIsInstance<ContentPart.Binary>().map { it.value }
+        assertEquals(listOf("paste_1.txt", "pic.png"), bins.map { it.path })
+        assertEquals(b64.encodeToString(byteArrayOf(1, 2, 3, 4)), bins[1].data)
+        conn.close()
+    }
+
+    @Test
+    fun `a written file shows up in the session history and file events`() = runBlocking {
+        val target = java.io.File(java.nio.file.Files.createTempDirectory("proj").toFile(), "x.txt")
+        val (s, _) = setup { body, _ ->
+            if (hasRole(body, "tool")) MockLlm.Reply.Text("written")
+            else MockLlm.Reply.ToolCall("write", """{"file_path":"${s0(target)}","content":"one\ntwo\n"}""")
+        }
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "yolo")
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        val session = api.createSession(ws.id, "files")
+        conn.setCurrentSession(session.id)
+        api.sendPrompt(ws.id, session.id, "run-file-1", "write it")
+        probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-file-1" } }
+        val deadline = System.currentTimeMillis() + 10_000
+        while (probe.seen.none { it is CrushEvent.FileChanged } && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(50)
+        assertTrue(probe.seen.any { it is CrushEvent.FileChanged }, "a file event arrived")
+        val history = api.sessionHistory(ws.id, session.id)
+        assertTrue(history.any { it.path.endsWith("x.txt") }, "history lists the file: $history")
+        conn.close()
+    }
+
+    @Test
+    fun `a dispatched sub-agent runs in a child session whose messages stream and which reports back`() = runBlocking {
+        val (s, _) = setup { body, _ ->
+            val text = body.toString()
+            when {
+                // the parent, first turn: dispatch a sub-agent
+                !hasRole(body, "tool") && !text.contains("inspect the folder") ->
+                    MockLlm.Reply.ToolCall("agent_dispatch", """{"prompt":"inspect the folder","label":"scan"}""", id = "call_agent_1")
+                // the sub-agent, first turn: list the folder
+                !hasRole(body, "tool") -> MockLlm.Reply.ToolCall("ls", """{"path":"."}""", id = "call_ls_1")
+                // the sub-agent after its tool result
+                text.contains("call_ls_1") && !text.contains("call_agent_1") -> MockLlm.Reply.Text("the folder is fine")
+                else -> MockLlm.Reply.Text("noted")
+            }
+        }
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "yolo")
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        val session = api.createSession(ws.id, "agents")
+        conn.setCurrentSession(session.id)
+        api.sendPrompt(ws.id, session.id, "run-sub-1", "go")
+        probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-sub-1" } }
+        val parent = api.listMessages(ws.id, session.id)
+        val assistant = parent.first { m -> m.parts.any { it is ContentPart.ToolCallPart && it.value.name == "agent_dispatch" } }
+        val childId = assistant.id + "$$" + "call_agent_1"
+        val deadline = System.currentTimeMillis() + 20_000
+        var child = emptyList<dev.ilgax.crushmobile.api.model.Message>()
+        while (System.currentTimeMillis() < deadline) {
+            child = api.listMessages(ws.id, childId)
+            val reported = api.listMessages(ws.id, session.id).any { m -> m.parts.any { it is ContentPart.SubAgent } }
+            if (child.any { m -> m.parts.any { it is ContentPart.ToolCallPart && it.value.name == "ls" } } && reported) break
+            kotlinx.coroutines.delay(200)
+        }
+        assertTrue(child.any { m -> m.parts.any { it is ContentPart.ToolCallPart && it.value.name == "ls" } }, "the child session has the ls call: $child")
+        val report = api.listMessages(ws.id, session.id).flatMap { it.parts }.filterIsInstance<ContentPart.SubAgent>().first().value
+        assertTrue(report.label.endsWith("scan"), "the report names the sub-agent: ${report.label}")
+        assertTrue(probe.seen.filterIsInstance<CrushEvent.MessageChanged>().any { it.message.sessionId == childId }, "child messages arrive as events")
+        conn.close()
+    }
+
+    private fun s0(f: java.io.File) = f.absolutePath.replace("\\", "\\\\")
 }

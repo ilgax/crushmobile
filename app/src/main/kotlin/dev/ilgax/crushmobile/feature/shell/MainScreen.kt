@@ -31,6 +31,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import dev.ilgax.crushmobile.domain.chat.SessionFiles
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,14 @@ fun MainScreen(vm: AppViewModel) {
             dismissButton = { androidx.compose.material3.TextButton(vm::cancelCreateFolder) { Text("Cancel") } },
         )
     }
+
+    // The files the session changed (D53): the sheet opens from the session menu and from the pill above the composer.
+    var showFiles by remember { mutableStateOf(false) }
+    val chatState = chat?.state?.collectAsStateWithLifecycle()?.value
+    val changedFiles = remember(chatState?.files) { SessionFiles.changed(chatState?.files.orEmpty()) }
+    if (showFiles && chat != null) dev.ilgax.crushmobile.feature.chat.ChangedFilesSheet(
+        changedFiles, (workspace as? WorkspaceUi.Open)?.session?.path, onDismiss = { showFiles = false },
+    )
 
     var deleteTitle by remember { mutableStateOf<String?>(null) }
     deleteTitle?.let { t ->
@@ -126,6 +135,7 @@ fun MainScreen(vm: AppViewModel) {
                         val open = ws as? WorkspaceUi.Open
                         if (open != null && sessionId != null) SessionMenuButton(
                             open.session, sessionId!!, onSettings = { vm.openSessionSettings(sessionId!!) },
+                            onFiles = { showFiles = true },
                             onDelete = { deleteTitle = sessionTitle ?: "New session" },
                         )
                     },
@@ -155,7 +165,7 @@ fun MainScreen(vm: AppViewModel) {
                             Tab.Terminal -> vm.liveConnections.collectAsStateWithLifecycle().value[profile!!.id]?.let { conn ->
                                 key(profile!!.id, workspace?.path) { TerminalScreen(conn, workspace?.path) }
                             }
-                            Tab.Chat -> ConnectedChat(vm, cs, workspace, chat, sessionId)
+                            Tab.Chat -> ConnectedChat(vm, cs, workspace, chat, sessionId, changedFiles.size) { showFiles = true }
                         }
                     }
                 }
@@ -191,6 +201,8 @@ private fun ConnectedChat(
     workspace: WorkspaceUi?,
     chat: dev.ilgax.crushmobile.domain.chat.ChatController?,
     sessionId: String?,
+    changedFiles: Int,
+    onOpenFiles: () -> Unit,
 ) {
     val sessionLoading by vm.sessionLoading.collectAsStateWithLifecycle()
     val hyperSignIn by vm.hyperSignIn.collectAsStateWithLifecycle()
@@ -214,7 +226,7 @@ private fun ConnectedChat(
                     primaryLabel = "New session", onPrimary = vm::newSession,
                 )
                 else -> ChatScreen(
-                    chat = chat, workspace = workspace.session,
+                    chat = chat, workspace = workspace.session, changedFiles = changedFiles, onOpenFiles = onOpenFiles,
                     onOpenTerminal = { vm.selectTab(Tab.Terminal) }, onRetryAgent = vm::retryAgent,
                     hyperSignIn = hyperSignIn, onUsePrism = vm::startHyperSignIn, onCloseSignIn = vm::closeHyperSignIn,
                 )

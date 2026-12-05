@@ -9,7 +9,14 @@ import dev.ilgax.crushmobile.api.model.Session
 import dev.ilgax.crushmobile.api.model.Todo
 
 /** The model a session runs on, for display. */
-public data class ModelInfo(val name: String, val provider: String?)
+public data class ModelInfo(
+    val name: String,
+    val provider: String?,
+    /** The catalog's capability flags and attachment limit (0 = no hard limit); false/0 when the catalog entry is missing. */
+    val vision: Boolean = false,
+    val audio: Boolean = false,
+    val maxAttachments: Int = 0,
+)
 
 /** Everything the chat screen shows about one session. */
 public data class ChatState(
@@ -34,17 +41,27 @@ public data class ChatState(
     val canceling: Boolean = false,
     /** The session's to-do list, live from session events (D52). */
     val todos: List<Todo> = emptyList(),
+    /** Transcripts of the sessions sub-agents run in, by child session id (`messageId$$toolCallId`), live (D53). */
+    val nested: Map<String, List<Message>> = emptyMap(),
+    /** Every tracked version of the files this session touched, live from `file` events (D53). */
+    val files: List<dev.ilgax.crushmobile.api.model.File> = emptyList(),
+    /** Background shells running for this session (the TUI header's "N jobs"). */
+    val runningJobs: Int = 0,
 )
 
 /** Folds server events into a [ChatState]. Pure, so it is unit-tested without a server. */
 public object ChatReducer {
     public fun reduce(s: ChatState, e: CrushEvent): ChatState = when (e) {
-        is CrushEvent.MessageChanged -> if (e.message.sessionId != s.sessionId) s else when (e.action) {
+        is CrushEvent.MessageChanged -> if (e.message.sessionId != s.sessionId) nestedMessage(s, e) else when (e.action) {
             EventAction.Deleted -> s.copy(messages = s.messages.filter { it.id != e.message.id })
             else -> s.copy(messages = upsert(s.messages, e.message))
         }
         is CrushEvent.ToolProgressed ->
             if (e.progress.sessionId != s.sessionId) s else s.copy(toolOutput = s.toolOutput + (e.progress.toolCallId to e.progress.output))
+        is CrushEvent.FileChanged ->
+            if (e.file.sessionId != s.sessionId) s
+            else if (e.action == EventAction.Deleted) s.copy(files = s.files.filter { it.id != e.file.id })
+            else s.copy(files = s.files.filter { it.id != e.file.id } + e.file)
         is CrushEvent.SessionChanged ->
             if (e.session.id != s.sessionId) s else s.copy(session = e.session, busy = e.session.isBusy, todos = e.session.todos)
         is CrushEvent.RunCompleted ->
@@ -69,6 +86,18 @@ public object ChatReducer {
         is CrushEvent.QuestionBatchNotified ->
             if (e.notification.sessionId != s.sessionId) s else s.copy(question = s.question?.takeUnless { it.id == e.notification.batchId })
         else -> s
+    }
+
+    /** A message of a child session: kept when it hangs off a message we already show (nested sessions are `messageId$$toolCallId`). */
+    private fun nestedMessage(s: ChatState, e: CrushEvent.MessageChanged): ChatState {
+        val sid = e.message.sessionId
+        if (!sid.contains("$$")) return s
+        val parent = sid.substringBefore("$$")
+        val known = s.nested.containsKey(sid) || s.messages.any { it.id == parent } || s.nested.values.any { l -> l.any { it.id == parent } }
+        if (!known) return s
+        val cur = s.nested[sid].orEmpty()
+        val next = if (e.action == EventAction.Deleted) cur.filter { it.id != e.message.id } else upsert(cur, e.message)
+        return s.copy(nested = s.nested + (sid to next))
     }
 
     /** Replaces the message with the same id, or inserts it keeping creation-time order. */

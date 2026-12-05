@@ -110,6 +110,7 @@ public enum class Route(public val method: String, public val template: String) 
     PROMPTS_CLEAR("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/prompts/clear"),
     SESSION_USER_MESSAGES("GET", "/v1/workspaces/{id}/sessions/{sid}/messages/user"),
     ALL_USER_MESSAGES("GET", "/v1/workspaces/{id}/messages/user"),
+    SESSION_HISTORY("GET", "/v1/workspaces/{id}/sessions/{sid}/history"),
     PINENTRY_ANSWER("POST", "/v1/workspaces/{id}/pinentry/answer"),
     PINENTRY_CANCEL("POST", "/v1/workspaces/{id}/pinentry/cancel"),
     SSH_ANSWER("POST", "/v1/workspaces/{id}/ssh/answer"),
@@ -498,6 +499,10 @@ public class CrushApi(
     /** The user's prompts across all sessions of the workspace. */
     public suspend fun allUserMessages(workspaceId: String): List<Message> =
         call(Route.ALL_USER_MESSAGES, mapOf("id" to workspaceId), serializer = listSer<Message>().nullable).orEmpty()
+
+    /** Every tracked version of the files the session touched (`sessions/{sid}/history`), the base of the modified-files list. */
+    public suspend fun sessionHistory(workspaceId: String, sessionId: String): List<dev.ilgax.crushmobile.api.model.File> =
+        call(Route.SESSION_HISTORY, mapOf("id" to workspaceId, "sid" to sessionId), serializer = listSer<dev.ilgax.crushmobile.api.model.File>().nullable).orEmpty()
 
     // ---- credential prompts (pinentry, SSH askpass) ------------------------
 

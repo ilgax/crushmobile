@@ -41,7 +41,7 @@ import kotlinx.serialization.json.longOrNull
  * window of the session's model is unknown. The token counts arrive live with the session events.
  */
 @Composable
-fun SessionMenuButton(ws: WorkspaceSession, sessionId: String, onSettings: () -> Unit, onDelete: () -> Unit) {
+fun SessionMenuButton(ws: WorkspaceSession, sessionId: String, onSettings: () -> Unit, onFiles: () -> Unit, onDelete: () -> Unit) {
     val sessions by ws.sessions.collectAsStateWithLifecycle()
     val session = sessions.firstOrNull { it.id == sessionId }
     var window by remember(sessionId) { mutableStateOf<Long?>(null) }
@@ -71,6 +71,7 @@ fun SessionMenuButton(ws: WorkspaceSession, sessionId: String, onSettings: () ->
             Icon(Icons.Filled.MoreVert, null)
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Session settings") }, { menu = false; onSettings() })
+                DropdownMenuItem({ Text("Modified files") }, { menu = false; onFiles() })
                 DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete() })
             }
         }

@@ -61,8 +61,14 @@ fun UserBubble(item: ChatItem.User) {
             color = MaterialTheme.colorScheme.primaryContainer,
         ) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                item.attachments.forEach {
+                val imageNames = item.images.map { it.name }.toSet()
+                item.attachments.filter { it !in imageNames }.forEach {
                     Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (item.images.isNotEmpty()) {
+                    Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item.images.forEach { UserImageThumb(it) }
+                    }
                 }
                 if (item.text.isNotBlank()) Text(item.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
@@ -86,6 +92,13 @@ fun AssistantView(item: ChatItem.Assistant) {
                 Spacer(Modifier.width(8.dp))
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        item.notice?.let { ReplyNoticeCard(it) }
+        item.footer?.let { f ->
+            Text(
+                listOfNotNull(f.model, f.provider?.let { "via $it" }, f.seconds?.let { "in ${formatDuration(it * 1000)}" }).joinToString(" \u00b7 "),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+            )
         }
         if (item.streaming && item.blocks.none { it is Block.Text || it is Block.Tool || it is Block.Reasoning }) TypingDots()
     }
@@ -117,100 +130,14 @@ fun ReasoningBlock(b: Block.Reasoning) {
     }
 }
 
-private fun toolTitle(name: String) = when (name) {
-    "bash" -> "Bash"; "view" -> "View"; "edit" -> "Edit"; "multiedit" -> "Edit"; "write" -> "Write"
-    "ls" -> "List"; "grep" -> "Grep"; "glob" -> "Glob"; "fetch", "web_fetch" -> "Fetch"; "agent" -> "Agent"
-    "todos" -> "Todos"; "download" -> "Download"
-    else -> name.replace('_', ' ').replaceFirstChar { it.uppercase() }
-}
-
-/** A tool call: one line (status, name, what) that expands to input, output and, for edits, a diff. */
-@Composable
-fun ToolCard(tool: ToolItem) {
-    if (tool.name == "todos") {
-        val todos = remember(tool.input) { parseTodosInput(tool.input) }
-        if (todos.isNotEmpty()) { TodosCard(todos); return }
-    }
-    var open by rememberSaveable(tool.callId) { mutableStateOf(false) }
-    val c = MaterialTheme.crush
-    val running = tool.status == ToolStatus.Running || tool.status == ToolStatus.Streaming
-    Surface(
-        shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-    ) {
-        Column {
-            Row(Modifier.clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatusIcon(tool.status)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(toolTitle(tool.name), style = MaterialTheme.typography.labelLarge)
-                    if (tool.summary.isNotEmpty()) {
-                        Text(
-                            tool.summary, style = CodeStyle.copy(fontSize = 12.sp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                tool.diff?.let {
-                    Text("+${it.additions}", style = CodeStyle, color = c.diffAddFg); Spacer(Modifier.width(6.dp))
-                    Text("-${it.removals}", style = CodeStyle, color = c.diffDelFg); Spacer(Modifier.width(6.dp))
-                }
-                Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, if (open) "Collapse" else "Expand", tint = MaterialTheme.colorScheme.outline)
-            }
-            // A running command shows its live tail even while collapsed.
-            if (!open && running && !tool.output.isNullOrBlank()) {
-                Text(
-                    tool.output!!.trimEnd().lines().takeLast(3).joinToString("\n"),
-                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), style = CodeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (open) {
-                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (tool.diff != null) {
-                        DiffView(tool.diff!!)
-                    } else if (tool.input.isNotBlank() && tool.input != "{}") {
-                        CodeBox(tool.input, maxHeight = 160.dp)
-                    }
-                    if (!tool.output.isNullOrBlank() && tool.diff == null) CodeBox(tool.output!!.trimEnd(), maxHeight = 260.dp)
-                    else if (!tool.output.isNullOrBlank() && tool.status == ToolStatus.Failed) CodeBox(tool.output!!.trimEnd(), maxHeight = 160.dp)
-                }
-            }
-        }
-    }
-}
-
-
 /** The checklist a `todos` call set, as a card (D52). */
 @Composable
-private fun TodosCard(todos: List<dev.ilgax.crushmobile.api.model.Todo>) {
+internal fun TodosCard(todos: List<dev.ilgax.crushmobile.api.model.Todo>) {
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("To-Do ${todos.count { it.status == TodoStatus.COMPLETED }}/${todos.size}", style = MaterialTheme.typography.labelLarge)
             TodoList(todos)
         }
-    }
-}
-
-@Composable
-private fun CodeBox(text: String, maxHeight: androidx.compose.ui.unit.Dp) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.crush.codeBg)) {
-        Box(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 44.dp)) {
-            Text(text, style = CodeStyle, softWrap = false)
-        }
-        CopyButton(text, Modifier.align(Alignment.TopEnd))
-    }
-}
-
-@Composable
-private fun StatusIcon(s: ToolStatus) {
-    val c = MaterialTheme.crush
-    when (s) {
-        ToolStatus.Streaming, ToolStatus.Running -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.busy)
-        ToolStatus.AwaitingPermission -> Icon(Icons.Filled.Lock, "Waiting for permission", Modifier.size(16.dp), tint = c.warning)
-        ToolStatus.Done -> Icon(Icons.Filled.Check, "Done", Modifier.size(16.dp), tint = c.success)
-        ToolStatus.Failed -> Icon(Icons.Filled.Close, "Failed", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-        ToolStatus.Cancelled -> Icon(Icons.Filled.Close, "Cancelled", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
     }
 }
 
@@ -228,6 +155,77 @@ fun TypingDots() {
                 label = "dot$i",
             )
             Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = a), CircleShape))
+        }
+    }
+}
+
+/** What a detached sub-agent or a finished background job reported back (D53). */
+@Composable
+fun ReportCard(item: ChatItem.Report) {
+    var open by rememberSaveable(item.key) { mutableStateOf(false) }
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize()) {
+        Column {
+            Row(Modifier.clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (item.failed) Icons.Filled.Close else Icons.Filled.Check, null, Modifier.size(16.dp), tint = if (item.failed) MaterialTheme.colorScheme.error else MaterialTheme.crush.success)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (item.job) "Job report" else "Sub-agent report", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        listOfNotNull(item.label.ifBlank { null }, item.model).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, if (open) "Collapse" else "Expand", tint = MaterialTheme.colorScheme.outline)
+            }
+            if (open && item.output.isNotBlank()) {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                    if (item.job) CodeBox(item.output.trimEnd(), maxHeight = 260.dp) else ChatMarkdown(item.output)
+                }
+            }
+        }
+    }
+}
+
+/** An image the user attached, as a thumbnail; a tap opens it large (D53). */
+@Composable
+private fun UserImageThumb(img: dev.ilgax.crushmobile.domain.chat.UserImage) {
+    val thumb = androidx.compose.runtime.remember(img.data.length, img.name) { decodeImage(img.data, 256) }
+    var big by rememberSaveable(img.name, img.data.length) { mutableStateOf(false) }
+    if (thumb == null) {
+        Text(img.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    androidx.compose.foundation.Image(
+        thumb, img.name, Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)).clickable { big = true },
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+    )
+    if (big) ImageDialog(img.data, img.name) { big = false }
+}
+
+/** An image on the whole screen. */
+@Composable
+internal fun ImageDialog(base64: String, name: String, onClose: () -> Unit) {
+    val full = androidx.compose.runtime.remember(base64.length, name) { decodeImage(base64, 2048) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth().clickable { onClose() }, color = Color.Black.copy(alpha = 0.9f), shape = RoundedCornerShape(12.dp)) {
+            if (full != null) androidx.compose.foundation.Image(full, name, Modifier.fillMaxWidth().padding(8.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            else Text("This image cannot be shown", Modifier.padding(24.dp), color = Color.White)
+        }
+    }
+}
+
+/** A reply that stopped abnormally: refused by the provider or cut off at the token limit (D53). */
+@Composable
+private fun ReplyNoticeCard(n: dev.ilgax.crushmobile.domain.chat.ReplyNotice) {
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(n.tag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onError,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.error, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(n.title, style = MaterialTheme.typography.titleSmall)
+            }
+            Text(n.details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

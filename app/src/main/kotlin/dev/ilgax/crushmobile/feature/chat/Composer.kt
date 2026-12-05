@@ -43,23 +43,107 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.ilgax.crushmobile.api.model.Todo
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.TransferableContent
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.InputChip
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.PopupProperties
+import dev.ilgax.crushmobile.domain.chat.AttachmentRules
+import dev.ilgax.crushmobile.domain.chat.PendingAttachment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.ilgax.crushmobile.domain.chat.ChatState
 
 /**
- * The message box (D52): Send stays available while a run is active (the prompt queues, as in the TUI) and Stop
- * sits beside it. Pills above show the queue and the to-do progress; the history button opens earlier prompts.
+ * The message box (D52, D53): Send stays available while a run is active (the prompt queues, as in the TUI) and Stop
+ * sits beside it. The + button adds attachments (camera, photos, files) and rotates to a cross while its menu is open;
+ * the menu does not take focus, so the keyboard stays up. Pills above show the queue, the to-do progress and whatever
+ * [pills] adds; the history button opens earlier prompts.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun Composer(
     state: ChatState, enabled: Boolean, model: String?, cost: Double?,
-    onSend: (String) -> Unit, onStop: () -> Unit, onClearQueue: () -> Unit,
+    onSend: (String, List<PendingAttachment>) -> Unit, onStop: () -> Unit, onClearQueue: () -> Unit,
+    onWarn: (String) -> Unit,
     loadHistory: suspend (allSessions: Boolean) -> List<String>,
+    pills: @Composable () -> Unit = {},
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     var sheet by rememberSaveable { mutableStateOf<ComposerSheet?>(null) }
+    val attachments = remember { mutableStateListOf<PendingAttachment>() }
+    var menu by remember { mutableStateOf(false) }
+    var nextId by remember { mutableLongStateOf(0L) }
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val todoLabel = todoPillLabel(state.todos)
     val queued = state.queue.shown
+
+    fun add(a: PendingAttachment, tooBigMessage: String? = null) {
+        val why = AttachmentRules.refusal(a, attachments, state.model)
+        if (why != null) onWarn(if (tooBigMessage != null && a.bytes.size > AttachmentRules.MAX_BYTES) tooBigMessage else why) else attachments += a
+    }
+    fun addUris(uris: List<Uri>) {
+        scope.launch {
+            for (u in uris) {
+                try {
+                    add(withContext(Dispatchers.IO) { AttachmentIO.read(ctx, u, ++nextId) })
+                } catch (e: AttachmentIO.Failure) {
+                    onWarn(e.message ?: "Could not add the file")
+                }
+            }
+        }
+    }
+    val supportsImages = state.model?.vision == true
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { addUris(it) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { addUris(it) }
+    var cameraFile by remember { mutableStateOf<Pair<java.io.File, Uri>?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val t = cameraFile
+        cameraFile = null
+        if (ok && t != null) {
+            addUris(listOf(Uri.fromFile(t.first)))
+        }
+    }
+    val clipboard = remember(ctx) { ctx.getSystemService(android.content.ClipboardManager::class.java) }
+    val hasClipImage = menu && clipboard.hasImage()
+
+    fun send() {
+        val t = text.trim()
+        if (!AttachmentRules.canSend(t, attachments)) {
+            if (attachments.isNotEmpty() && t.isEmpty()) onWarn("Add a message, or a text file, to send")
+            return
+        }
+        onSend(t, attachments.toList())
+        text = ""
+        attachments.clear()
+    }
+
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (queued > 0 || todoLabel != null) {
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -67,6 +151,8 @@ internal fun Composer(
                 if (todoLabel != null) AssistChip({ sheet = ComposerSheet.Todos }, { Text(todoLabel) })
             }
         }
+        pills()
+        if (attachments.isNotEmpty()) AttachmentChips(attachments, onRemove = { attachments.remove(it) })
         if (state.canceling) {
             Text(
                 "Tap Stop again to cancel the run", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
@@ -74,18 +160,64 @@ internal fun Composer(
             )
         } else if (model != null) {
             Text(
-                model + (cost?.let { " · $" + "%.2f".format(it) } ?: ""),
+                model + (cost?.let { " \u00b7 $" + "%.2f".format(it) } ?: ""),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
             )
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f), enabled = enabled,
+                text,
+                { new ->
+                    // A paste that is long enough becomes a paste_N.txt attachment, with the TUI's thresholds (D53).
+                    val ins = new.length - text.length
+                    val pasted = if (ins >= 20) insertedText(text, new) else null
+                    if (pasted != null && AttachmentRules.pasteBecomesFile(pasted)) {
+                        val bytes = pasted.replace("\r\n", "\n").toByteArray(Charsets.UTF_8)
+                        if (bytes.size > AttachmentRules.MAX_BYTES) onWarn("Paste is too big (>5mb)")
+                        else add(PendingAttachment(++nextId, AttachmentRules.nextPasteName(attachments.map { it.name }, "txt"), "text/plain; charset=utf-8", bytes))
+                    } else text = new
+                },
+                Modifier.weight(1f).contentReceiver(object : ReceiveContentListener {
+                    override fun onReceive(transferableContent: TransferableContent): TransferableContent? {
+                        if (!transferableContent.hasMediaType(MediaType.Image)) return transferableContent
+                        val uris = mutableListOf<Uri>()
+                        val rest = transferableContent.consume { item -> item.uri?.let { uris += it; true } ?: false }
+                        if (uris.isNotEmpty()) addUris(uris)
+                        return rest
+                    }
+                }),
+                enabled = enabled,
                 placeholder = { Text(if (state.busy) "Queue another message" else "Message Crush") },
                 leadingIcon = {
-                    IconButton({ sheet = ComposerSheet.History }, Modifier.size(48.dp)) { Icon(ChatIcons.History, "Prompt history") }
+                    Box {
+                        val turn by animateFloatAsState(if (menu) 45f else 0f, label = "plus")
+                        IconButton({ menu = !menu }, Modifier.size(48.dp), enabled = enabled) {
+                            Icon(Icons.Filled.Add, if (menu) "Close the attach menu" else "Attach", Modifier.rotate(turn))
+                        }
+                        DropdownMenu(menu, { menu = false }, properties = PopupProperties(focusable = false)) {
+                            DropdownMenuItem({ Text("Camera") }, {
+                                menu = false
+                                if (!supportsImages) onWarn("The current model does not support image attachments")
+                                else { val t = AttachmentIO.cameraTarget(ctx); cameraFile = t; camera.launch(t.second) }
+                            }, Modifier.heightIn(min = 48.dp))
+                            DropdownMenuItem({ Text("Photos") }, {
+                                menu = false
+                                if (!supportsImages) onWarn("The current model does not support image attachments")
+                                else photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }, Modifier.heightIn(min = 48.dp))
+                            DropdownMenuItem({ Text("Files") }, { menu = false; files.launch(arrayOf("*/*")) }, Modifier.heightIn(min = 48.dp))
+                            if (hasClipImage) DropdownMenuItem({ Text("Paste image") }, {
+                                menu = false
+                                if (!supportsImages) onWarn("The current model does not support image attachments")
+                                else clipboard.imageUris().let { addUris(it) }
+                            }, Modifier.heightIn(min = 48.dp))
+                        }
+                    }
                 },
+                trailingIcon = if (text.isEmpty()) ({
+                    IconButton({ sheet = ComposerSheet.History }, Modifier.size(48.dp)) { Icon(ChatIcons.History, "Prompt history") }
+                }) else null,
                 shape = RoundedCornerShape(24.dp), maxLines = 6,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
@@ -99,8 +231,7 @@ internal fun Composer(
                 ) { Icon(Icons.Filled.Close, if (state.queue.serverQueued) "Stop: clear the queue" else "Stop") }
             }
             FilledIconButton(
-                { val t = text.trim(); if (t.isNotEmpty()) { onSend(t); text = "" } },
-                Modifier.size(52.dp), enabled = enabled && text.isNotBlank(),
+                ::send, Modifier.size(52.dp), enabled = enabled && AttachmentRules.canSend(text, attachments),
             ) { Icon(Icons.AutoMirrored.Filled.Send, if (state.busy) "Queue message" else "Send") }
         }
     }
@@ -109,6 +240,40 @@ internal fun Composer(
         ComposerSheet.Todos -> TodosSheet(state.todos, onDismiss = { sheet = null })
         ComposerSheet.History -> HistorySheet(loadHistory, onPick = { text = it; sheet = null }, onDismiss = { sheet = null })
         null -> {}
+    }
+}
+
+/** The text [new] has and [old] lacks, when [new] is [old] with one block inserted. */
+private fun insertedText(old: String, new: String): String? {
+    var p = 0
+    while (p < old.length && p < new.length && old[p] == new[p]) p++
+    var s = 0
+    while (s < old.length - p && old[old.length - 1 - s] == new[new.length - 1 - s]) s++
+    return if (p + s == old.length) new.substring(p, new.length - s) else null
+}
+
+private fun android.content.ClipboardManager?.hasImage(): Boolean = this?.primaryClipDescription?.hasMimeType("image/*") == true
+
+private fun android.content.ClipboardManager?.imageUris(): List<Uri> {
+    val clip = this?.primaryClip ?: return emptyList()
+    return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+}
+
+/** The pending attachments as chips above the box, each with a remove button (D53). */
+@Composable
+private fun AttachmentChips(list: List<PendingAttachment>, onRemove: (PendingAttachment) -> Unit) {
+    LazyRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(list, key = { it.id }) { a ->
+            val thumb = remember(a.id) { if (a.isImage) decodeImage(a.bytes, 96) else null }
+            InputChip(
+                selected = false, onClick = {},
+                label = { Text(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) },
+                leadingIcon = thumb?.let { { Image(it, null, Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop) } },
+                trailingIcon = {
+                    Icon(Icons.Filled.Close, "Remove ${a.name}", Modifier.size(24.dp).clip(CircleShape).clickable { onRemove(a) }.padding(4.dp))
+                },
+            )
+        }
     }
 }
 
