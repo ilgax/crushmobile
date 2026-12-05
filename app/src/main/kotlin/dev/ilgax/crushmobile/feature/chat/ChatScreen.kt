@@ -73,6 +73,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val state by chat.state.collectAsStateWithLifecycle()
     val agentError by workspace.agentError.collectAsStateWithLifecycle()
+    val touchHint by workspace.touchHint.collectAsStateWithLifecycle()
     val items = remember(state.messages, state.toolOutput, state.permissions) {
         ChatItems.build(state.messages, state.toolOutput, state.permissions)
     }
@@ -94,12 +95,16 @@ fun ChatScreen(
         state.error?.let {
             Banner(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = BannerKind.Error, onDismiss = chat::clearError)
         }
+        touchHint?.let {
+            Banner(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = BannerKind.Warning)
+        }
         agentError?.let { AgentNotReady(it.message.orEmpty(), onRetryAgent, onOpenTerminal, onUsePrism) }
         Composer(
-            busy = state.busy, enabled = agentError == null,
+            state = state, enabled = agentError == null,
             model = state.model?.let { listOfNotNull(it.name, it.provider).joinToString(" · ") },
             cost = state.session?.cost?.takeIf { it > 0 },
-            onSend = chat::send, onCancel = chat::cancel,
+            onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue,
+            loadHistory = chat::history,
         )
     }
 
@@ -161,42 +166,6 @@ private fun AgentNotReady(message: String, onRetry: () -> Unit, onTerminal: () -
                 Button(onRetry) { Text("Retry") }
             }
             OutlinedButton(onTerminal) { Text("Open terminal") }
-        }
-    }
-}
-
-@Composable
-private fun Composer(
-    busy: Boolean, enabled: Boolean, model: String?, cost: Double?,
-    onSend: (String) -> Unit, onCancel: () -> Unit,
-) {
-    var text by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        if (model != null) {
-            Text(
-                model + (cost?.let { " · $" + "%.2f".format(it) } ?: ""),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp),
-            )
-        }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f), enabled = enabled,
-                placeholder = { Text(if (busy) "Crush is working…" else "Message Crush") },
-                shape = RoundedCornerShape(24.dp), maxLines = 6,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
-            if (busy) {
-                FilledIconButton(
-                    onCancel, Modifier.size(52.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer),
-                ) { Icon(Icons.Filled.Close, "Stop") }
-            } else {
-                FilledIconButton(
-                    { val t = text.trim(); if (t.isNotEmpty()) { onSend(t); text = "" } },
-                    Modifier.size(52.dp), enabled = enabled && text.isNotBlank(),
-                ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
-            }
         }
     }
 }

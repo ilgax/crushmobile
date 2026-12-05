@@ -1,6 +1,8 @@
 package dev.ilgax.crushmobile.feature.chat
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -61,8 +63,29 @@ fun ChatMarkdown(text: String, modifier: Modifier = Modifier) {
         typography = typography,
         modifier = modifier,
         components = markdownComponents(
-            codeBlock = { MarkdownHighlightedCodeBlock(it.content, it.node, highlightsBuilder = highlightsBuilder, showHeader = false) },
-            codeFence = { MarkdownHighlightedCodeFence(it.content, it.node, highlightsBuilder = highlightsBuilder, showHeader = true) },
+            codeBlock = {
+                Box { 
+                    MarkdownHighlightedCodeBlock(it.content, it.node, highlightsBuilder = highlightsBuilder, showHeader = false)
+                    CopyButton(codeOf(it.content, it.node.startOffset, it.node.endOffset), Modifier.align(Alignment.TopEnd))
+                }
+            },
+            codeFence = {
+                Box {
+                    MarkdownHighlightedCodeFence(it.content, it.node, highlightsBuilder = highlightsBuilder, showHeader = false)
+                    CopyButton(codeOf(it.content, it.node.startOffset, it.node.endOffset), Modifier.align(Alignment.TopEnd))
+                }
+            },
         ),
     )
+}
+
+/** The code inside a fenced or indented block: the block's source without its fence lines or indentation. */
+private fun codeOf(content: String, start: Int, end: Int): String {
+    val lines = content.substring(start, end).lines().toMutableList()
+    if (lines.firstOrNull()?.trimStart()?.let { it.startsWith("```") || it.startsWith("~~~") } == true) {
+        lines.removeAt(0)
+        if (lines.lastOrNull()?.trim()?.let { it.startsWith("```") || it.startsWith("~~~") } == true) lines.removeAt(lines.lastIndex)
+        return lines.joinToString("\n")
+    }
+    return lines.joinToString("\n") { it.removePrefix("    ").removePrefix("\t") }
 }

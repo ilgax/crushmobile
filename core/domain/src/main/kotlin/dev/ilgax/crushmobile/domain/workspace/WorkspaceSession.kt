@@ -7,6 +7,7 @@ import dev.ilgax.crushmobile.api.WorkspaceConnection
 import dev.ilgax.crushmobile.api.model.Session
 import dev.ilgax.crushmobile.api.model.Workspace
 import dev.ilgax.crushmobile.domain.chat.ChatController
+import dev.ilgax.crushmobile.domain.credential.CredentialPrompt
 import dev.ilgax.crushmobile.domain.settings.ConfigBackend
 import dev.ilgax.crushmobile.domain.settings.ConfigFileSource
 import dev.ilgax.crushmobile.domain.settings.ConfigScope
@@ -117,6 +118,11 @@ public class WorkspaceSession internal constructor(
         runCatching { refreshSessions() }
     }
 
+    private fun closeCredential(id: String) {
+        if (_credential.value?.id == id) _credential.value = null
+        if (touchId == id) { touchId = null; _touchHint.value = null }
+    }
+
     private suspend fun onEvent(e: CrushEvent) {
         when (e) {
             is CrushEvent.SessionChanged -> {
@@ -127,12 +133,56 @@ public class WorkspaceSession internal constructor(
                     else -> sorted(_sessions.value.filter { it.id != s.id } + s)
                 }
             }
+            is CrushEvent.PinentryPromptRequested ->
+                if (e.action == EventAction.Deleted) closeCredential(e.request.id) else _credential.value = CredentialPrompt.Pinentry(e.request)
+            is CrushEvent.PinentryPromptNotified -> closeCredential(e.notification.requestId)
+            is CrushEvent.SshPromptRequested -> {
+                val p = CredentialPrompt.Ssh(e.request)
+                when {
+                    e.action == EventAction.Deleted -> closeCredential(e.request.id)
+                    p.isTouch -> { touchId = p.id; _touchHint.value = p.message }
+                    else -> _credential.value = p
+                }
+            }
+            is CrushEvent.SshPromptNotified -> closeCredential(e.notification.requestId)
             is CrushEvent.ConfigChangedEvent -> runCatching { refreshConfig() }
             is CrushEvent.Reconnected -> {
                 runCatching { refreshSessions() }
                 runCatching { refreshConfig() }
             }
             else -> Unit
+        }
+    }
+
+    private val _credential = MutableStateFlow<CredentialPrompt?>(null)
+
+    /** The GPG or SSH credential Crush is waiting for, if any (D52); it is workspace-wide, not tied to a session. */
+    public val credential: StateFlow<CredentialPrompt?> = _credential.asStateFlow()
+
+    private val _touchHint = MutableStateFlow<String?>(null)
+
+    /** A security-key touch Crush is waiting for (an SSH touch prompt): a hint, nothing to answer. */
+    public val touchHint: StateFlow<String?> = _touchHint.asStateFlow()
+    private var touchId: String? = null
+
+    /** Sends the secret ("yes" for a confirmation) and closes the prompt. The secret is not kept. */
+    public suspend fun answerCredential(prompt: CredentialPrompt, secret: String) {
+        _credential.value = null
+        connection.withWorkspace {
+            when (prompt) {
+                is CredentialPrompt.Pinentry -> api.answerPinentry(it, prompt.id, secret)
+                is CredentialPrompt.Ssh -> api.answerSsh(it, prompt.id, secret)
+            }
+        }
+    }
+
+    public suspend fun cancelCredential(prompt: CredentialPrompt) {
+        _credential.value = null
+        connection.withWorkspace {
+            when (prompt) {
+                is CredentialPrompt.Pinentry -> api.cancelPinentry(it, prompt.id)
+                is CredentialPrompt.Ssh -> api.cancelSsh(it, prompt.id)
+            }
         }
     }
 

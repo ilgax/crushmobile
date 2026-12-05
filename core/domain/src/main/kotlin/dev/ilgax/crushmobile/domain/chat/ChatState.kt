@@ -6,6 +6,7 @@ import dev.ilgax.crushmobile.api.model.Message
 import dev.ilgax.crushmobile.api.model.PermissionRequest
 import dev.ilgax.crushmobile.api.model.QuestionRequest
 import dev.ilgax.crushmobile.api.model.Session
+import dev.ilgax.crushmobile.api.model.Todo
 
 /** The model a session runs on, for display. */
 public data class ModelInfo(val name: String, val provider: String?)
@@ -27,6 +28,12 @@ public data class ChatState(
     val error: String? = null,
     val session: Session? = null,
     val model: ModelInfo? = null,
+    /** Prompts waiting behind the running turn (D52). */
+    val queue: PromptQueue = PromptQueue(),
+    /** The first Stop was tapped and a second one will cancel the run (the TUI's "press esc again", 2 s). */
+    val canceling: Boolean = false,
+    /** The session's to-do list, live from session events (D52). */
+    val todos: List<Todo> = emptyList(),
 )
 
 /** Folds server events into a [ChatState]. Pure, so it is unit-tested without a server. */
@@ -39,7 +46,7 @@ public object ChatReducer {
         is CrushEvent.ToolProgressed ->
             if (e.progress.sessionId != s.sessionId) s else s.copy(toolOutput = s.toolOutput + (e.progress.toolCallId to e.progress.output))
         is CrushEvent.SessionChanged ->
-            if (e.session.id != s.sessionId) s else s.copy(session = e.session, busy = e.session.isBusy)
+            if (e.session.id != s.sessionId) s else s.copy(session = e.session, busy = e.session.isBusy, todos = e.session.todos)
         is CrushEvent.RunCompleted ->
             if (e.run.sessionId != s.sessionId) s
             else s.copy(busy = false, error = e.run.error?.takeIf { it.isNotBlank() }, toolOutput = emptyMap())

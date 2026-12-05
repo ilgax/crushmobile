@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,7 +56,7 @@ import dev.ilgax.crushmobile.ui.theme.crush
 @Composable
 fun UserBubble(item: ChatItem.User) {
     Row(Modifier.fillMaxWidth().padding(start = 48.dp), horizontalArrangement = Arrangement.End) {
-        Surface(
+        MessageMenu(item.text) { Surface(
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
         ) {
@@ -65,7 +66,7 @@ fun UserBubble(item: ChatItem.User) {
                 }
                 if (item.text.isNotBlank()) Text(item.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
-        }
+        } }
     }
 }
 
@@ -74,7 +75,7 @@ fun AssistantView(item: ChatItem.Assistant) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item.blocks.forEach { b ->
             when (b) {
-                is Block.Text -> ChatMarkdown(b.text)
+                is Block.Text -> MessageMenu(b.text) { ChatMarkdown(b.text) }
                 is Block.Reasoning -> ReasoningBlock(b)
                 is Block.Tool -> ToolCard(b.tool)
             }
@@ -126,6 +127,10 @@ private fun toolTitle(name: String) = when (name) {
 /** A tool call: one line (status, name, what) that expands to input, output and, for edits, a diff. */
 @Composable
 fun ToolCard(tool: ToolItem) {
+    if (tool.name == "todos") {
+        val todos = remember(tool.input) { parseTodosInput(tool.input) }
+        if (todos.isNotEmpty()) { TodosCard(todos); return }
+    }
     var open by rememberSaveable(tool.callId) { mutableStateOf(false) }
     val c = MaterialTheme.crush
     val running = tool.status == ToolStatus.Running || tool.status == ToolStatus.Streaming
@@ -176,13 +181,24 @@ fun ToolCard(tool: ToolItem) {
 }
 
 
+/** The checklist a `todos` call set, as a card (D52). */
+@Composable
+private fun TodosCard(todos: List<dev.ilgax.crushmobile.api.model.Todo>) {
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("To-Do ${todos.count { it.status == TodoStatus.COMPLETED }}/${todos.size}", style = MaterialTheme.typography.labelLarge)
+            TodoList(todos)
+        }
+    }
+}
+
 @Composable
 private fun CodeBox(text: String, maxHeight: androidx.compose.ui.unit.Dp) {
-    Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.crush.codeBg).heightIn(max = maxHeight)
-            .verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(10.dp),
-    ) {
-        Text(text, style = CodeStyle, softWrap = false)
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.crush.codeBg)) {
+        Box(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 44.dp)) {
+            Text(text, style = CodeStyle, softWrap = false)
+        }
+        CopyButton(text, Modifier.align(Alignment.TopEnd))
     }
 }
 

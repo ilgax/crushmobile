@@ -5,7 +5,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -54,3 +56,22 @@ fun DiffView(diff: Diff, modifier: Modifier = Modifier, maxHeight: androidx.comp
 }
 
 private data class Quad(val bg: Color, val gutter: Color, val fg: Color, val mark: String)
+
+/** The diff on the whole screen (D52), for reading a large change before answering a permission prompt. */
+@Composable
+fun FullscreenDiff(title: String, diff: Diff, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.systemBarsPadding().padding(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    androidx.compose.material3.TextButton(onClose, Modifier.heightIn(min = 48.dp)) { Text("Close") }
+                }
+                DiffView(diff, Modifier.weight(1f), maxHeight = 100000.dp)
+            }
+        }
+    }
+}

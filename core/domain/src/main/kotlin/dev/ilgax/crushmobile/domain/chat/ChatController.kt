@@ -45,6 +45,8 @@ public class ChatController internal constructor(
             connection.events.collect { e ->
                 _state.update { ChatReducer.reduce(it, e) }
                 if (e is CrushEvent.Reconnected) runCatching { load() }
+                // A turn ending or a session change moves the server's queue: look again (D52).
+                if (e is CrushEvent.RunCompleted && e.run.sessionId == sessionId) scope.launch { refreshQueue() }
             }
         }
     }
@@ -68,8 +70,10 @@ public class ChatController internal constructor(
                 cur.copy(
                     loaded = true, loadError = null, messages = merged,
                     busy = agent?.isBusy ?: cur.busy, model = agent?.let(::modelOf) ?: cur.model,
+                    todos = agent?.todos ?: cur.todos,
                 )
             }
+            refreshQueue()
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -77,19 +81,47 @@ public class ChatController internal constructor(
         }
     }
 
-    /** Queues [prompt] for the agent. The reply streams in through [state]. */
+    private var queueGen = 0
+    private var cancelTimer: Job? = null
+
+    /** Asks the server which prompts are queued; a fetch that a send or clear overtook is dropped (the TUI's queue generation). */
+    public suspend fun refreshQueue() {
+        val gen = queueGen
+        val list = try {
+            connection.withWorkspace { api.queuedPrompts(it, sessionId) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            return
+        }
+        if (gen == queueGen) _state.update { it.copy(queue = it.queue.withFetched(list)) }
+    }
+
+    /**
+     * Sends [prompt]. While a run is active it is queued behind it, as the TUI does: it shows in the queue pill
+     * at once and the agent takes it when the turn ends. The reply streams in through [state].
+     */
     public fun send(prompt: String) {
         val text = prompt.trim()
         if (text.isEmpty()) return
-        _state.update { it.copy(busy = true, error = null) }
+        queueGen++
+        var pendingId: Long? = null
+        _state.update { cur ->
+            val queued = if (cur.busy) cur.queue.added(text).also { pendingId = it.second }.first else cur.queue
+            cur.copy(busy = true, error = null, queue = queued)
+        }
         scope.launch {
             try {
                 connection.withWorkspace { api.sendPrompt(it, sessionId, UUID.randomUUID().toString(), text) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                _state.update { it.copy(busy = false, error = e.message ?: "Could not send the prompt") }
+                _state.update { it.copy(busy = if (pendingId != null) it.busy else false, error = e.message ?: "Could not send the prompt") }
+            } finally {
+                pendingId?.let { id -> _state.update { it.copy(queue = it.queue.settled(id)) } }
+                queueGen++
             }
+            refreshQueue()
         }
     }
 
@@ -104,6 +136,50 @@ public class ChatController internal constructor(
                 _state.update { it.copy(error = e.message ?: "Could not cancel") }
             }
         }
+    }
+
+    /** Empties the server's prompt queue (`prompts/clear`). */
+    public fun clearQueue() {
+        queueGen++
+        _state.update { it.copy(queue = it.queue.clearedServer()) }
+        scope.launch {
+            try {
+                connection.withWorkspace { api.clearPromptQueue(it, sessionId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                _state.update { it.copy(error = e.message ?: "Could not clear the queue") }
+            }
+            queueGen++
+            refreshQueue()
+        }
+    }
+
+    /**
+     * The Stop button, with the TUI's Esc behaviour (`cancelAgent` in `internal/ui/model/ui.go`): while prompts are
+     * queued the first press clears the queue; otherwise the first press arms a cancel (2 s) and the second cancels the run.
+     */
+    public fun stopOrClear() {
+        val s = _state.value
+        when {
+            s.queue.serverQueued -> clearQueue()
+            s.canceling -> {
+                cancelTimer?.cancel()
+                _state.update { it.copy(canceling = false) }
+                cancel()
+            }
+            else -> {
+                _state.update { it.copy(canceling = true) }
+                cancelTimer = scope.launch { kotlinx.coroutines.delay(CANCEL_WINDOW_MS); _state.update { it.copy(canceling = false) } }
+            }
+        }
+    }
+
+    /** The user's earlier prompts, newest first (at most 200), from this session or from every session (`messages/user`). */
+    public suspend fun history(allSessions: Boolean): List<String> {
+        val msgs = connection.withWorkspace { if (allSessions) api.allUserMessages(it) else api.sessionUserMessages(it, sessionId) }
+        return msgs.sortedByDescending { it.createdAt }.map { m -> m.parts.filterIsInstance<dev.ilgax.crushmobile.api.model.ContentPart.Text>().joinToString("\n") { it.value.text } }
+            .filter { it.isNotBlank() }.take(HISTORY_LIMIT)
     }
 
     /** Answers a permission prompt with a [dev.ilgax.crushmobile.api.PermissionAction]. */
@@ -144,6 +220,9 @@ public class ChatController internal constructor(
     public fun clearError() { _state.update { it.copy(error = null) } }
 
     internal companion object {
+        const val CANCEL_WINDOW_MS = 2_000L
+        const val HISTORY_LIMIT = 200
+
         fun modelOf(a: AgentSession): ModelInfo? = modelInfo(a.model, a.modelCfg)
 
         /** `model` is the catalog entry (has a display `name`), `cfg` the selection (model id + provider). */

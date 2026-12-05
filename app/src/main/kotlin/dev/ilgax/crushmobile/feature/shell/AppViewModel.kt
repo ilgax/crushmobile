@@ -487,6 +487,32 @@ class AppViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Deletes [ids] one after the other (D50); [onDone] gets the failures ("title: reason"), empty when all went.
+     * If the open session is among them the next one is selected, as for a single delete.
+     */
+    fun deleteSessions(ids: List<String>, onDone: (List<String>) -> Unit) {
+        val ws = openSession() ?: return
+        viewModelScope.launch {
+            val failures = mutableListOf<String>()
+            for (id in ids) {
+                val title = ws.sessions.value.firstOrNull { it.id == id }?.title?.ifBlank { null } ?: "New session"
+                try {
+                    ws.deleteSession(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failures += "$title: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }
+            if (_sessionId.value in ids && ws.sessions.value.none { it.id == _sessionId.value }) {
+                chatJob?.cancel(); _chat.value?.stop(); _chat.value = null; _sessionId.value = null
+                ws.sessions.value.firstOrNull()?.let { selectSession(it.id) }
+            }
+            onDone(failures)
+        }
+    }
+
     private val _hyperSignIn = MutableStateFlow<HyperSignIn?>(null)
 
     /** The running "Use Prism (Charm Hyper)" sign-in, shown as a sheet over the chat (D37). */

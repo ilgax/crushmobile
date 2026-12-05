@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
@@ -34,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,12 +68,23 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
     var openFolderDialog by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ConnectionProfile?>(null) }
     var connectOffer by remember { mutableStateOf<ConnectionProfile?>(null) }
+    // Long-press multi-select of sessions (D50): the ids picked, and the confirmation / failure dialogs.
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    var confirmMany by remember { mutableStateOf(false) }
+    var failures by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(workspace?.path) { picked = emptySet() }
+    androidx.activity.compose.BackHandler(enabled = picked.isNotEmpty()) { picked = emptySet() }
+    val selectedName = vm.selectedProfile.collectAsStateWithLifecycle().value?.name.orEmpty()
 
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
+            if (picked.isEmpty()) Column(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
                 Text("Crush", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                 Text("Mobile client", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ picked = emptySet() }) { Icon(Icons.Filled.Close, "Exit selection") }
+                Text("${picked.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                IconButton({ confirmMany = true }) { Icon(Icons.Filled.Delete, "Delete selected sessions", tint = MaterialTheme.colorScheme.error) }
             }
             LazyColumn(Modifier.weight(1f)) {
                 item { SectionLabel("Connections") }
@@ -100,7 +113,7 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
                             p, workspace, vm, closeDrawer, onOpenFolder = { openFolderDialog = true },
                         )
                         val open = workspace as? WorkspaceUi.Open
-                        if (open != null) SessionList(open, sessionId, vm, closeDrawer)
+                        if (open != null) SessionList(open, sessionId, vm, closeDrawer, picked) { picked = it }
                     }
                 }
                 item {
@@ -120,6 +133,23 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
     if (openFolderDialog) {
         OpenFolderDialog(initial = vm.defaultFolder.value, onDismiss = { openFolderDialog = false }, onOpen = { vm.openWorkspace(it); openFolderDialog = false; closeDrawer() })
     }
+    if (confirmMany) AlertDialog(
+        onDismissRequest = { confirmMany = false }, title = { Text("Are you sure?") },
+        text = { Text("Delete ${picked.size} sessions? Their messages are removed from Crush on $selectedName. This can't be undone.") },
+        confirmButton = {
+            TextButton({
+                confirmMany = false
+                val ids = picked.toList(); picked = emptySet()
+                vm.deleteSessions(ids) { failures = it }
+            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton({ confirmMany = false }) { Text("Cancel") } },
+    )
+    if (failures.isNotEmpty()) AlertDialog(
+        onDismissRequest = { failures = emptyList() }, title = { Text("Some sessions were not deleted") },
+        text = { Text(failures.joinToString("\n")) },
+        confirmButton = { TextButton({ failures = emptyList() }) { Text("OK") } },
+    )
     connectOffer?.let { p ->
         AlertDialog(
             onDismissRequest = { connectOffer = null },
@@ -237,13 +267,16 @@ private fun WorkspaceList(p: ConnectionProfile, workspace: WorkspaceUi?, vm: App
 }
 
 @Composable
-private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppViewModel, closeDrawer: () -> Unit) {
+private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppViewModel, closeDrawer: () -> Unit, picked: Set<String>, setPicked: (Set<String>) -> Unit) {
     val sessions by open.session.sessions.collectAsStateWithLifecycle()
     Column(Modifier.padding(start = 28.dp)) {
         SectionLabel("Sessions")
         var confirm by remember { mutableStateOf<Session?>(null) }
         val server = vm.selectedProfile.collectAsStateWithLifecycle().value?.name.orEmpty()
-        sessions.forEach { s -> SessionRow(s, s.id == selectedId, onClick = { vm.selectSession(s.id); closeDrawer() }, onSettings = { vm.openSessionSettings(s.id); closeDrawer() }, onDelete = { confirm = s }) }
+        sessions.forEach { s -> SessionRow(
+            s, s.id == selectedId, picked = if (picked.isEmpty()) null else s.id in picked,
+            onClick = { if (picked.isEmpty()) { vm.selectSession(s.id); closeDrawer() } else setPicked(if (s.id in picked) picked - s.id else picked + s.id) },
+            onLongClick = { setPicked(if (s.id in picked) picked - s.id else picked + s.id) }, onSettings = { vm.openSessionSettings(s.id); closeDrawer() }, onDelete = { confirm = s }) }
         confirm?.let { s ->
             ConfirmDeleteSessionDialog(s.title, server, onConfirm = { vm.deleteSession(s.id); confirm = null }, onDismiss = { confirm = null })
         }
@@ -257,20 +290,26 @@ private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppView
 }
 
 @Composable
-private fun SessionRow(s: Session, selected: Boolean, onClick: () -> Unit, onSettings: () -> Unit, onDelete: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun SessionRow(
+    s: Session, selected: Boolean, picked: Boolean?, onClick: () -> Unit, onLongClick: () -> Unit, onSettings: () -> Unit, onDelete: () -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
-            .background(if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
-            .clickable(onClick = onClick).padding(start = 12.dp),
+            .background(if (picked == true) MaterialTheme.colorScheme.secondaryContainer else if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick() })
+            .padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (picked != null) { androidx.compose.material3.Checkbox(picked, null, Modifier.size(24.dp)); Spacer(Modifier.width(10.dp)) }
         if (s.isBusy) { StatusDot(MaterialTheme.crush.busy); Spacer(Modifier.width(10.dp)) }
         Text(
             s.title.ifBlank { "New session" }, Modifier.weight(1f).padding(vertical = 10.dp),
             style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        IconButton({ menu = true }, Modifier.size(36.dp)) {
+        if (picked == null) IconButton({ menu = true }, Modifier.size(36.dp)) {
             Icon(Icons.Filled.MoreVert, "Session menu", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Session settings") }, { menu = false; onSettings() })

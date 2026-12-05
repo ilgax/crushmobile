@@ -106,7 +106,8 @@ class MockLlmE2ETest {
 
         assertTrue(api.grantPermission(ws.id, req, PermissionAction.ALLOW))
 
-        val note = probe.await { it as? CrushEvent.PermissionNotified }.notification
+        // The server also announces a notification for the request itself (granted=false); wait for the grant.
+        val note = probe.await { (it as? CrushEvent.PermissionNotified)?.takeIf { e -> e.notification.granted } }.notification
         assertTrue(note.granted)
         val done = probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-tool-1" } }
         assertTrue(done.run.error.isNullOrEmpty(), "run error: ${done.run.error}")
@@ -194,6 +195,99 @@ class MockLlmE2ETest {
         assertEquals("after", api.getSession(ws.id, session.id).title)
         api.addSessionNote(ws.id, session.id, "remember this")
         api.autoApproveSession(ws.id, session.id)
+        conn.close()
+    }
+
+    @Test
+    fun `a prompt sent while a run is active is queued, listed and can be cleared`() = runBlocking {
+        val (s, m) = setup { _, idx -> if (idx == 0) { Thread.sleep(2500); MockLlm.Reply.Text("first") } else MockLlm.Reply.Text("later") }
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "normal")
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        val session = api.createSession(ws.id, "queue")
+        conn.setCurrentSession(session.id)
+        assertEquals(emptyList<String>(), api.queuedPrompts(ws.id, session.id))
+
+        api.sendPrompt(ws.id, session.id, "run-q-1", "first prompt")
+        val until = System.currentTimeMillis() + 10_000
+        while (!api.getAgentSession(ws.id, session.id).isBusy && System.currentTimeMillis() < until) kotlinx.coroutines.delay(50)
+        api.sendPrompt(ws.id, session.id, "run-q-2", "second prompt")
+        val deadline = System.currentTimeMillis() + 10_000
+        while (api.queuedPrompts(ws.id, session.id).isEmpty() && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(50)
+        assertEquals(listOf("second prompt"), api.queuedPrompts(ws.id, session.id))
+        assertEquals(1, api.queuedPromptCount(ws.id, session.id))
+
+        api.clearPromptQueue(ws.id, session.id)
+        assertEquals(emptyList<String>(), api.queuedPrompts(ws.id, session.id))
+        probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-q-1" } }
+        kotlinx.coroutines.delay(500)
+        assertEquals(1, m.agentRequests.size, "the cleared prompt never ran")
+
+        // The history route lists what the user sent in this session.
+        val hist = api.sessionUserMessages(ws.id, session.id)
+        assertTrue(hist.isNotEmpty())
+        assertTrue(api.allUserMessages(ws.id).isNotEmpty())
+        conn.close()
+    }
+
+    @Test
+    fun `the todos tool fills the session's todo list`() = runBlocking {
+        val (s, _) = setup { body, _ ->
+            if (hasRole(body, "tool")) MockLlm.Reply.Text("planned")
+            else MockLlm.Reply.ToolCall(
+                "todos",
+                """{"todos":[{"content":"Write","status":"completed","active_form":"Writing"},{"content":"Test","status":"in_progress","active_form":"Testing"},{"content":"Ship","status":"pending","active_form":"Shipping"}]}""",
+            )
+        }
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "yolo")
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        val session = api.createSession(ws.id, "todos")
+        conn.setCurrentSession(session.id)
+        api.sendPrompt(ws.id, session.id, "run-todo-1", "plan it")
+        probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-todo-1" } }
+        val todos = api.getSession(ws.id, session.id).todos
+        assertEquals(listOf("completed", "in_progress", "pending"), todos.map { it.status })
+        assertEquals("Testing", todos[1].activeForm)
+        val live = probe.seen.filterIsInstance<CrushEvent.SessionChanged>().lastOrNull { it.session.todos.isNotEmpty() }
+        assertTrue(live != null, "the todos arrive on session events")
+        conn.close()
+    }
+
+    @Test
+    fun `question answers carry notes and the fill-in text to the model`() = runBlocking {
+        val seenResults = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val (s, _) = setup { body, _ ->
+            if (hasRole(body, "tool")) {
+                seenResults += body.toString()
+                MockLlm.Reply.Text("thanks")
+            } else MockLlm.Reply.ToolCall(
+                "question",
+                """{"questions":[{"id":"q1","type":"single_choice","label":"Colour","question":"Which colour?","description":"Pick one.","choices":[{"id":"red","label":"Red","description":"warm"},{"id":"blue","label":"Blue"}]}]}""",
+            )
+        }
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "yolo")
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        val session = api.createSession(ws.id, "ask")
+        conn.setCurrentSession(session.id)
+        api.sendPrompt(ws.id, session.id, "run-ask-1", "ask me")
+        val req = probe.await { it as? CrushEvent.QuestionBatchRequested }.request
+        val q = req.questions.single()
+        assertEquals("Colour", q.label)
+        assertEquals("warm", q.choices.first().description)
+        assertTrue(api.answerQuestions(ws.id, dev.ilgax.crushmobile.api.model.QuestionAnswer(req.id, listOf(
+            dev.ilgax.crushmobile.api.model.QuestionResponse(
+                requestId = q.id, selectedIds = emptyList(), fillInText = "teal please", notes = mapOf("_question" to "mind the contrast"),
+            ),
+        ))))
+        probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-ask-1" } }
+        val result = seenResults.joinToString()
+        assertTrue("teal please" in result, "fill-in text reached the model: $result")
+        assertTrue("mind the contrast" in result, "note reached the model: $result")
         conn.close()
     }
 }

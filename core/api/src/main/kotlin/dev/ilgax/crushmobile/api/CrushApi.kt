@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -103,7 +104,16 @@ public enum class Route(public val method: String, public val template: String) 
     LSP_DIAGNOSTIC_COUNTS("GET", "/v1/workspaces/{id}/lsps/{lsp}/diagnostic-counts"),
     GRANT_PERMISSION("POST", "/v1/workspaces/{id}/permissions/grant"),
     ANSWER_QUESTIONS("POST", "/v1/workspaces/{id}/questions/answer"),
-    CANCEL_QUESTIONS("POST", "/v1/workspaces/{id}/questions/cancel");
+    CANCEL_QUESTIONS("POST", "/v1/workspaces/{id}/questions/cancel"),
+    PROMPTS_LIST("GET", "/v1/workspaces/{id}/agent/sessions/{sid}/prompts/list"),
+    PROMPTS_QUEUED("GET", "/v1/workspaces/{id}/agent/sessions/{sid}/prompts/queued"),
+    PROMPTS_CLEAR("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/prompts/clear"),
+    SESSION_USER_MESSAGES("GET", "/v1/workspaces/{id}/sessions/{sid}/messages/user"),
+    ALL_USER_MESSAGES("GET", "/v1/workspaces/{id}/messages/user"),
+    PINENTRY_ANSWER("POST", "/v1/workspaces/{id}/pinentry/answer"),
+    PINENTRY_CANCEL("POST", "/v1/workspaces/{id}/pinentry/cancel"),
+    SSH_ANSWER("POST", "/v1/workspaces/{id}/ssh/answer"),
+    SSH_CANCEL("POST", "/v1/workspaces/{id}/ssh/cancel");
 
     /** True for `/v1/workspaces/{id}...` (everything except creating a workspace). */
     public val isWorkspaceScoped: Boolean get() = template.startsWith("/v1/workspaces/{id}")
@@ -466,6 +476,60 @@ public class CrushApi(
             body = json.encodeToString(AgentSetSessionModelRequest.serializer(), req),
         )
     }
+
+    // ---- prompt queue and history ----------------------------------------
+
+    /** The prompts waiting behind the running turn, oldest first. */
+    public suspend fun queuedPrompts(workspaceId: String, sessionId: String): List<String> =
+        call(Route.PROMPTS_LIST, mapOf("id" to workspaceId, "sid" to sessionId), serializer = listSer<String>().nullable).orEmpty()
+
+    /** How many prompts are queued (`prompts/queued`). */
+    public suspend fun queuedPromptCount(workspaceId: String, sessionId: String): Int =
+        call(Route.PROMPTS_QUEUED, mapOf("id" to workspaceId, "sid" to sessionId), serializer = Int.serializer())
+
+    public suspend fun clearPromptQueue(workspaceId: String, sessionId: String) {
+        call(Route.PROMPTS_CLEAR, mapOf("id" to workspaceId, "sid" to sessionId))
+    }
+
+    /** The user's prompts of one session, for the composer's history (the TUI loads the newest 200). */
+    public suspend fun sessionUserMessages(workspaceId: String, sessionId: String): List<Message> =
+        call(Route.SESSION_USER_MESSAGES, mapOf("id" to workspaceId, "sid" to sessionId), serializer = listSer<Message>().nullable).orEmpty()
+
+    /** The user's prompts across all sessions of the workspace. */
+    public suspend fun allUserMessages(workspaceId: String): List<Message> =
+        call(Route.ALL_USER_MESSAGES, mapOf("id" to workspaceId), serializer = listSer<Message>().nullable).orEmpty()
+
+    // ---- credential prompts (pinentry, SSH askpass) ------------------------
+
+    /** Answers a pinentry prompt. The secret is sent and not kept anywhere. @return false when already resolved. */
+    public suspend fun answerPinentry(workspaceId: String, requestId: String, secret: String): Boolean =
+        call(
+            Route.PINENTRY_ANSWER, mapOf("id" to workspaceId),
+            body = json.encodeToString(dev.ilgax.crushmobile.api.model.PinentryAnswer.serializer(), dev.ilgax.crushmobile.api.model.PinentryAnswer(requestId, secret)),
+            serializer = dev.ilgax.crushmobile.api.model.PinentryResponse.serializer(),
+        ).resolved
+
+    public suspend fun cancelPinentry(workspaceId: String, requestId: String): Boolean =
+        call(
+            Route.PINENTRY_CANCEL, mapOf("id" to workspaceId),
+            body = json.encodeToString(dev.ilgax.crushmobile.api.model.PinentryCancel.serializer(), dev.ilgax.crushmobile.api.model.PinentryCancel(requestId)),
+            serializer = dev.ilgax.crushmobile.api.model.PinentryResponse.serializer(),
+        ).resolved
+
+    /** Answers an SSH askpass prompt (a password, a passphrase, or "yes" for a confirmation). @return false when already resolved. */
+    public suspend fun answerSsh(workspaceId: String, requestId: String, secret: String): Boolean =
+        call(
+            Route.SSH_ANSWER, mapOf("id" to workspaceId),
+            body = json.encodeToString(dev.ilgax.crushmobile.api.model.SSHAnswer.serializer(), dev.ilgax.crushmobile.api.model.SSHAnswer(requestId, secret)),
+            serializer = dev.ilgax.crushmobile.api.model.SSHResponse.serializer(),
+        ).resolved
+
+    public suspend fun cancelSsh(workspaceId: String, requestId: String): Boolean =
+        call(
+            Route.SSH_CANCEL, mapOf("id" to workspaceId),
+            body = json.encodeToString(dev.ilgax.crushmobile.api.model.SSHCancel.serializer(), dev.ilgax.crushmobile.api.model.SSHCancel(requestId)),
+            serializer = dev.ilgax.crushmobile.api.model.SSHResponse.serializer(),
+        ).resolved
 
     // ---- LSP ------------------------------------------------------------
 

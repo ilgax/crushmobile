@@ -26,11 +26,15 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import dev.ilgax.crushmobile.domain.profile.FolderLabels
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +77,14 @@ fun MainScreen(vm: AppViewModel) {
         )
     }
 
+    var deleteTitle by remember { mutableStateOf<String?>(null) }
+    deleteTitle?.let { t ->
+        ConfirmDeleteSessionDialog(
+            t, profile?.name.orEmpty(),
+            onConfirm = { sessionId?.let(vm::deleteSession); deleteTitle = null }, onDismiss = { deleteTitle = null },
+        )
+    }
+
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
     ModalNavigationDrawer(
@@ -93,26 +105,29 @@ fun MainScreen(vm: AppViewModel) {
                         IconButton({ scope.launch { drawer.open() } }) { Icon(Icons.Filled.Menu, "Open menu") }
                     },
                     title = {
+                        // D49: the session's title (live, so auto-titles and renames show at once), then folder and connection.
                         Column {
-                            Text(
-                                when {
-                                    ws != null -> ws.path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
-                                    profile != null -> profile!!.name
-                                    else -> "Crush"
-                                },
-                                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            val sub = listOfNotNull(profile?.name.takeIf { ws != null }, sessionTitle).joinToString(" · ")
-                            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (ws != null) {
+                                val folder = FolderLabels.of((profile?.recentWorkspaces.orEmpty() + ws.path).distinct())[ws.path] ?: ws.path
+                                Text(sessionTitle ?: "New session", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(folder, profile?.name).joinToString(" \u00b7 "),
+                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Text(profile?.name ?: "Crush", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     },
                     actions = {
                         if (profile != null && connState is ConnectionState.Connected) {
-                            SingleChoiceSegmentedButtonRow(Modifier.padding(end = 12.dp).width(168.dp)) {
-                                SegmentedButton(tab == Tab.Chat, { vm.selectTab(Tab.Chat) }, SegmentedButtonDefaults.itemShape(0, 2), icon = {}, label = { SegmentLabel("Chat") })
-                                SegmentedButton(tab == Tab.Terminal, { vm.selectTab(Tab.Terminal) }, SegmentedButtonDefaults.itemShape(1, 2), icon = {}, label = { SegmentLabel("Terminal") })
-                            }
+                            ModeSwitch(tab, vm::selectTab)
                         }
+                        val open = ws as? WorkspaceUi.Open
+                        if (open != null && sessionId != null) SessionMenuButton(
+                            open.session, sessionId!!, onSettings = { vm.openSessionSettings(sessionId!!) },
+                            onDelete = { deleteTitle = sessionTitle ?: "New session" },
+                        )
                     },
                 )
             },
@@ -205,6 +220,7 @@ private fun ConnectedChat(
                 )
             }
         }
+        (workspace as? WorkspaceUi.Open)?.let { dev.ilgax.crushmobile.feature.chat.CredentialHost(it.session) }
     }
 }
 
