@@ -16,7 +16,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AssistChip
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import dev.ilgax.crushmobile.ui.components.crushGradient
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -104,6 +110,7 @@ internal fun Composer(
     var nextId by remember { mutableLongStateOf(0L) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
     val todoLabel = todoPillLabel(state.todos)
     val queued = state.queue.shown
 
@@ -182,8 +189,8 @@ internal fun Composer(
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
         if (queued > 0 || todoLabel != null) {
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (queued > 0) AssistChip({ sheet = ComposerSheet.Queue }, { Text("$queued queued") })
-                if (todoLabel != null) AssistChip({ sheet = ComposerSheet.Todos }, { Text(todoLabel) })
+                if (queued > 0) ComposerPill("$queued queued", { sheet = ComposerSheet.Queue })
+                if (todoLabel != null) ComposerPill(todoLabel, { sheet = ComposerSheet.Todos })
             }
         }
         pills()
@@ -196,7 +203,7 @@ internal fun Composer(
             } else if (model != null) {
                 Text(
                     model + (cost?.let { " \u00b7 $" + "%.2f".format(it) } ?: ""),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                    style = MonoLabel.copy(letterSpacing = 0.sp), color = MaterialTheme.colorScheme.outline,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -255,20 +262,36 @@ internal fun Composer(
                     IconButton({ sheet = ComposerSheet.History }, Modifier.size(48.dp)) { Icon(ChatIcons.History, "Prompt history") }
                 }) else null,
                 shape = RoundedCornerShape(24.dp), maxLines = 6,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                    unfocusedBorderColor = Color.Transparent, disabledBorderColor = Color.Transparent,
+                ),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
             if (state.busy) {
                 FilledIconButton(
-                    onStop, Modifier.size(52.dp),
+                    { haptics.confirm(); onStop() }, Modifier.size(52.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = if (state.canceling) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.errorContainer,
                         contentColor = if (state.canceling) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onErrorContainer,
                     ),
                 ) { Icon(Icons.Filled.Close, if (state.queue.serverQueued) "Stop: clear the queue" else "Stop") }
             }
-            FilledIconButton(
-                ::send, Modifier.size(52.dp), enabled = enabled && AttachmentRules.canSend(text, attachments),
-            ) { Icon(Icons.AutoMirrored.Filled.Send, if (state.busy) "Queue message" else "Send") }
+            val canSend = enabled && AttachmentRules.canSend(text, attachments)
+            Box(
+                Modifier.size(52.dp).clip(CircleShape)
+                    .background(if (canSend) crushGradient() else androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.surfaceContainerHigh))
+                    .clickable(enabled = canSend, role = androidx.compose.ui.semantics.Role.Button) { haptics.confirm(); send() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Send, if (state.busy) "Queue message" else "Send",
+                    tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                )
+            }
         }
     }
     customArgs?.let { cmd ->
@@ -288,6 +311,16 @@ internal fun Composer(
         ComposerSheet.History -> HistorySheet(loadHistory, onPick = { text = it; sheet = null }, onDismiss = { sheet = null })
         null -> {}
     }
+}
+
+/** A small clickable mono pill (queue, to-dos). */
+@Composable
+internal fun ComposerPill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Text(
+        text, modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        style = MonoLabel.copy(letterSpacing = 0.2.sp), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** The text [new] has and [old] lacks, when [new] is [old] with one block inserted. */
@@ -329,10 +362,9 @@ internal enum class ComposerSheet { Queue, Todos, History }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueSheet(items: List<String>, onClear: () -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Queued messages", style = MaterialTheme.typography.titleLarge)
-            Text("They run one after another when the current turn ends.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 itemsIndexed(items) { i, p ->
                     Text("${i + 1}. $p", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -355,7 +387,7 @@ private fun HistorySheet(load: suspend (Boolean) -> List<String>, onPick: (Strin
         items = null; failed = false
         try { items = load(all) } catch (e: java.io.IOException) { failed = true }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
             PrimaryTabRow(if (all) 1 else 0) {
                 Tab(!all, { all = false }, text = { Text("This session") })
@@ -365,7 +397,7 @@ private fun HistorySheet(load: suspend (Boolean) -> List<String>, onPick: (Strin
             when {
                 failed -> Text("Could not load the history.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error)
                 list == null -> Text("Loading…", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                list.isEmpty() -> Text("No earlier prompts.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                list.isEmpty() -> Text("None", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> LazyColumn(Modifier.heightIn(max = 480.dp)) {
                     itemsIndexed(list) { _, p ->
                         Text(

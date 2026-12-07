@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -54,7 +53,11 @@ import dev.ilgax.crushmobile.ui.components.Banner
 import dev.ilgax.crushmobile.ui.components.BannerKind
 import dev.ilgax.crushmobile.ui.components.LoadingState
 import dev.ilgax.crushmobile.ui.components.PublicKeyCard
-import dev.ilgax.crushmobile.ui.components.SectionLabel
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.SettingsGroup
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
+import dev.ilgax.crushmobile.ui.theme.CodeStyle
+import androidx.compose.ui.unit.sp
 import dev.ilgax.crushmobile.ui.theme.crush
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -161,6 +164,7 @@ fun ConnectionEditScreen(
     vm: ConnectionEditViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(profileId) { vm.load(profileId) }
+    val haptics = rememberHaptics()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::import) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -173,46 +177,50 @@ fun ConnectionEditScreen(
         },
     ) { padding ->
         if (!vm.loaded) { LoadingState("Loading"); return@Scaffold }
+        val field = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(vm.name, { vm.name = it }, Modifier.fillMaxWidth(), label = { Text("Name (optional)") }, singleLine = true)
-            OutlinedTextField(vm.host, { vm.host = it }, Modifier.fillMaxWidth(), label = { Text("Host") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(vm.port, { vm.port = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Port") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(vm.user, { vm.user = it }, Modifier.weight(2f), label = { Text("User") }, singleLine = true)
-            }
-            SectionLabel("Sign in with")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(vm.auth == AuthKind.AppKey, { vm.auth = AuthKind.AppKey }, { Text("App key") })
-                FilterChip(vm.auth == AuthKind.ImportedKey, { vm.auth = AuthKind.ImportedKey }, { Text("Imported key") })
-                FilterChip(vm.auth == AuthKind.Password, { vm.auth = AuthKind.Password }, { Text("Password") })
-            }
-            when (vm.auth) {
-                AuthKind.AppKey -> {
-                    Text("The app's own key never leaves this phone. Add its public key to ~/.ssh/authorized_keys on the server.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    PublicKeyCard(vm.publicKey)
+            SettingsGroup("Server") {
+                Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(vm.name, { vm.name = it }, field, label = { Text("Name (optional)") }, singleLine = true)
+                    OutlinedTextField(vm.host, { vm.host = it }, field, label = { Text("Host") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(vm.port, { vm.port = it.filter(Char::isDigit) }, Modifier.weight(1f), label = { Text("Port") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(vm.user, { vm.user = it }, Modifier.weight(2f), label = { Text("User") }, singleLine = true)
+                    }
                 }
-                AuthKind.ImportedKey -> {
-                    OutlinedButton({ picker.launch(arrayOf("*/*")) }) { Text(if (vm.keyName != null) "Choose another key file" else "Choose private key file") }
-                    OutlinedTextField(
-                        vm.passphrase, { vm.passphrase = it; vm.inspect() }, Modifier.fillMaxWidth(), label = { Text("Passphrase (if the key has one)") },
-                        singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    )
-                    vm.keyInfo?.let { Text("${vm.keyName ?: "Key"}: ${it.algorithm}, ${it.fingerprint}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.crush.success) }
-                    Text("The key is stored encrypted with the Android Keystore.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SettingsGroup("Sign in with") {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(vm.auth == AuthKind.AppKey, { vm.auth = AuthKind.AppKey }, { Text("App key") })
+                        FilterChip(vm.auth == AuthKind.ImportedKey, { vm.auth = AuthKind.ImportedKey }, { Text("Imported key") })
+                        FilterChip(vm.auth == AuthKind.Password, { vm.auth = AuthKind.Password }, { Text("Password") })
+                    }
+                    when (vm.auth) {
+                        AuthKind.AppKey -> PublicKeyCard(vm.publicKey)
+                        AuthKind.ImportedKey -> {
+                            OutlinedButton({ picker.launch(arrayOf("*/*")) }, shape = MaterialTheme.shapes.medium) { Text(if (vm.keyName != null) "Choose another key file" else "Choose private key file") }
+                            OutlinedTextField(
+                                vm.passphrase, { vm.passphrase = it; vm.inspect() }, Modifier.fillMaxWidth(), label = { Text("Passphrase (if the key has one)") },
+                                singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            )
+                            vm.keyInfo?.let { Text("${vm.keyName ?: "Key"}: ${it.algorithm}, ${it.fingerprint}", style = CodeStyle.copy(fontSize = 12.sp), color = MaterialTheme.crush.success) }
+                        }
+                        AuthKind.Password -> Unit
+                    }
                 }
-                AuthKind.Password -> Text(
-                    "You will be asked for the password when connecting, and can choose to remember it (stored encrypted).",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             vm.error?.let { Banner(it, kind = BannerKind.Error) }
-            SectionLabel("Advanced")
-            OutlinedTextField(vm.socketPath, { vm.socketPath = it }, Modifier.fillMaxWidth(), label = { Text("Crush socket path on the server") }, singleLine = true)
-            OutlinedTextField(vm.crushCommand, { vm.crushCommand = it }, Modifier.fillMaxWidth(), label = { Text("Crush command") }, singleLine = true)
-            Button({ vm.save(onSaved) }, Modifier.fillMaxWidth(), enabled = vm.valid) { Text("Save and connect") }
+            SettingsGroup("Advanced") {
+                Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(vm.socketPath, { vm.socketPath = it }, field, label = { Text("Crush socket path on the server") }, singleLine = true, textStyle = CodeStyle)
+                    OutlinedTextField(vm.crushCommand, { vm.crushCommand = it }, field, label = { Text("Crush command") }, singleLine = true, textStyle = CodeStyle)
+                }
+            }
+            GradientButton("Save and connect", { haptics.confirm(); vm.save(onSaved) }, Modifier.fillMaxWidth(), enabled = vm.valid)
         }
     }
 }

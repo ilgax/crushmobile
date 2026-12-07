@@ -50,6 +50,8 @@ import dev.ilgax.crushmobile.feature.terminal.TerminalScreen
 import dev.ilgax.crushmobile.ui.components.EmptyState
 import dev.ilgax.crushmobile.ui.components.ErrorState
 import dev.ilgax.crushmobile.ui.components.LoadingState
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 /** Chat / terminal area with the navigation drawer (D27). */
@@ -71,8 +73,8 @@ fun MainScreen(vm: AppViewModel) {
     pendingFolder?.let { f ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = vm::cancelCreateFolder,
-            title = { Text("Create folder?") },
-            text = { Text("Create ${f.absolute} on ${f.serverName}?") },
+            title = { Text("Create ${f.absolute}?") },
+            shape = MaterialTheme.shapes.extraLarge,
             confirmButton = { androidx.compose.material3.TextButton(vm::confirmCreateFolder) { Text("Create") } },
             dismissButton = { androidx.compose.material3.TextButton(vm::cancelCreateFolder) { Text("Cancel") } },
         )
@@ -89,7 +91,7 @@ fun MainScreen(vm: AppViewModel) {
     var deleteTitle by remember { mutableStateOf<String?>(null) }
     deleteTitle?.let { t ->
         ConfirmDeleteSessionDialog(
-            t, profile?.name.orEmpty(),
+            t,
             onConfirm = { sessionId?.let(vm::deleteSession); deleteTitle = null }, onDismiss = { deleteTitle = null },
         )
     }
@@ -121,7 +123,7 @@ fun MainScreen(vm: AppViewModel) {
                                 Text(sessionTitle ?: "New session", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     listOfNotNull(folder, profile?.name).joinToString(" \u00b7 "),
-                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MonoLabel.copy(letterSpacing = 0.sp, fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             } else {
                                 Text(profile?.name ?: "Crush", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -145,19 +147,18 @@ fun MainScreen(vm: AppViewModel) {
             Column(Modifier.fillMaxSize().padding(padding)) {
                 when {
                     profiles.isEmpty() -> EmptyState(
-                        Icons.Filled.Add, "Connect Crush to a machine",
-                        "Add an SSH server that runs Crush, or set up Crush inside Termux on this phone.",
+                        null, "No connections",
                         primaryLabel = "Add SSH server", onPrimary = { vm.navigate(Screen.EditConnection(null)) },
-                        secondaryLabel = "Set up Termux on this phone", onSecondary = { vm.navigate(Screen.TermuxSetup) },
+                        secondaryLabel = "Set up Termux on this device", onSecondary = { vm.navigate(Screen.TermuxSetup) },
                     )
                     profile == null -> EmptyState(
-                        Icons.Filled.Menu, "Pick a connection", "Open the menu and choose where Crush runs.",
+                        Icons.Filled.Menu, "No connection",
                         primaryLabel = "Open menu", onPrimary = { scope.launch { drawer.open() } },
                     )
                     else -> when (val cs = connState) {
                         is ConnectionState.Connecting -> LoadingState(notice ?: cs.step)
                         ConnectionState.Disconnected -> if (notice != null) LoadingState(notice!!) else EmptyState(
-                            Icons.Filled.Settings, profile!!.name, "Not connected.",
+                            Icons.Filled.Settings, profile!!.name, "Not connected",
                             primaryLabel = "Connect", onPrimary = { vm.connect(profile!!.id) },
                         )
                         is ConnectionState.Failed -> FailureView(vm, profile!!.id, cs.failure, profile!!.kind == dev.ilgax.crushmobile.domain.profile.ProfileKind.LocalTermux)
@@ -182,8 +183,7 @@ private fun FailureView(vm: AppViewModel, profileId: String, f: ConnectionFailur
             secondaryLabel = "Back", onSecondary = { vm.disconnect(profileId) },
         )
         is ConnectionFailure.AuthFailed -> ErrorState(
-            f.title, f.detail + "\n\nIf this server should accept the app's key, add its public key to ~/.ssh/authorized_keys " +
-                "(Settings shows it).",
+            f.title, f.detail,
             onPrimary = { vm.connect(profileId) }, secondaryLabel = "Open settings", onSecondary = { vm.navigate(Screen.Settings) },
         )
         else -> ErrorState(
@@ -223,7 +223,7 @@ private fun ConnectedChat(
             is WorkspaceUi.Open -> when {
                 sessionLoading -> LoadingState("Loading the session")
                 chat == null -> EmptyState(
-                    Icons.Filled.Add, "No session yet", "Start one to talk to Crush about this folder.",
+                    Icons.Filled.Add, "No sessions",
                     primaryLabel = "New session", onPrimary = vm::newSession,
                 )
                 else -> ChatScreen(

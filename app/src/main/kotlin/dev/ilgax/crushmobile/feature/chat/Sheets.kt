@@ -1,5 +1,9 @@
 package dev.ilgax.crushmobile.feature.chat
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.ButtonDefaults
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,7 +57,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-private val ButtonShape = RoundedCornerShape(8.dp)
+private val ButtonShape = RoundedCornerShape(16.dp)
 private val ButtonHeight = 48.dp
 
 private fun PermissionRequest.param(vararg keys: String): String? {
@@ -84,6 +88,7 @@ private fun PermissionRequest.otherParams(shown: Set<String>): List<Pair<String,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PermissionSheet(request: PermissionRequest, onAnswer: (String) -> Unit) {
+    val haptics = rememberHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden })
     ModalBottomSheet(onDismissRequest = {}, sheetState = sheetState, sheetGesturesEnabled = false) {
         Column(
@@ -99,9 +104,13 @@ fun PermissionSheet(request: PermissionRequest, onAnswer: (String) -> Unit) {
                 if (request.description.isNotBlank()) Text(request.description, style = MaterialTheme.typography.bodyMedium)
                 PermissionBody(request)
             }
-            Button({ onAnswer(PermissionAction.ALLOW) }, Modifier.fillMaxWidth().heightIn(min = ButtonHeight), shape = ButtonShape) { Text("Allow") }
-            FilledTonalButton({ onAnswer(PermissionAction.ALLOW_SESSION) }, Modifier.fillMaxWidth().heightIn(min = ButtonHeight), shape = ButtonShape) { Text("Allow for session") }
-            OutlinedButton({ onAnswer(PermissionAction.DENY) }, Modifier.fillMaxWidth().heightIn(min = ButtonHeight), shape = ButtonShape) { Text("Deny") }
+            GradientButton("Allow", { haptics.confirm(); onAnswer(PermissionAction.ALLOW) }, Modifier.fillMaxWidth())
+            FilledTonalButton({ haptics.tap(); onAnswer(PermissionAction.ALLOW_SESSION) }, Modifier.fillMaxWidth().heightIn(min = ButtonHeight), shape = ButtonShape) { Text("Allow for session") }
+            OutlinedButton(
+                { haptics.confirm(); onAnswer(PermissionAction.DENY) }, Modifier.fillMaxWidth().heightIn(min = ButtonHeight), shape = ButtonShape,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+            ) { Text("Deny") }
         }
     }
 }

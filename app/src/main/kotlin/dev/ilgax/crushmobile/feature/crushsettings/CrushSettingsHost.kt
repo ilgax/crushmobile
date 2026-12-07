@@ -14,8 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,7 +57,20 @@ import dev.ilgax.crushmobile.domain.settings.Tier
 import dev.ilgax.crushmobile.domain.workspace.WorkspaceSession
 import dev.ilgax.crushmobile.ui.components.Banner
 import dev.ilgax.crushmobile.ui.components.BannerKind
-import dev.ilgax.crushmobile.ui.components.SectionLabel
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.GroupDivider
+import dev.ilgax.crushmobile.ui.components.GroupHeader
+import dev.ilgax.crushmobile.ui.components.SettingsGroup
+import dev.ilgax.crushmobile.ui.components.SettingsRow
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.CardDefaults
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,7 +117,7 @@ private val routeSaver = listSaver<SnapshotStateList<String>, String>(save = { i
 /** Settings > Crush (D39-D41): configuration of the open workspace's Crush, in four areas. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CrushSettingsHost(session: WorkspaceSession, cfgScope: ConfigScope, title: String, caption: String, onBack: () -> Unit, vm: CrushSettingsViewModel = hiltViewModel()) {
+fun CrushSettingsHost(session: WorkspaceSession, cfgScope: ConfigScope, title: String, onBack: () -> Unit, vm: CrushSettingsViewModel = hiltViewModel()) {
     val route = rememberSaveable(saver = routeSaver) { mutableListOf("home").toMutableStateList() }
     val scope = rememberCoroutineScope()
     val expanded by vm.expanded.collectAsStateWithLifecycle()
@@ -123,8 +136,8 @@ fun CrushSettingsHost(session: WorkspaceSession, cfgScope: ConfigScope, title: S
     restarting?.let { r ->
         when (r) {
             is dev.ilgax.crushmobile.feature.shell.AppViewModel.CrushRestart.Running -> AlertDialog(
-                onDismissRequest = {}, title = { Text("Restarting Crush") },
-                text = { Text("Stopping the server, starting it again and reopening your workspaces.") }, confirmButton = {},
+                onDismissRequest = {}, title = { Text("Restarting\u2026") },
+                text = { CircularProgressIndicator() }, confirmButton = {},
             )
             is dev.ilgax.crushmobile.feature.shell.AppViewModel.CrushRestart.Failed -> AlertDialog(
                 onDismissRequest = app::dismissCrushRestart, title = { Text("Restart failed") }, text = { Text(r.message) },
@@ -145,11 +158,6 @@ fun CrushSettingsHost(session: WorkspaceSession, cfgScope: ConfigScope, title: S
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Text(
-                "$caption Shown values are the merged result and say which file they come from; lists show this scope's own entries.",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             error?.let { Banner(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), kind = BannerKind.Error, onDismiss = session.settings::clearError) }
             RestartBar(pending, env, app)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -175,24 +183,27 @@ private fun routeTitle(r: String): String = when {
 @Composable
 private fun RestartBar(pending: Set<Restart>, env: SettingsEnv, app: dev.ilgax.crushmobile.feature.shell.AppViewModel) {
     var confirm by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false }, title = { Text("Restart Crush?") },
-        text = { Text("Crush on the server stops and starts again. Running sessions are interrupted. The app reconnects and reopens its workspaces by itself.") },
-        confirmButton = { TextButton({ confirm = false; env.controller.consumeRestarts(Restart.Crush); app.restartCrush() }) { Text("Restart Crush") } },
+        confirmButton = { TextButton({ haptics.confirm(); confirm = false; env.controller.consumeRestarts(Restart.Crush); app.restartCrush() }) { Text("Restart Crush", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
     )
     if (pending.isEmpty()) return
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), shape = SettingsCardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             pending.forEach { r ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text(r.note.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     when (r) {
-                        Restart.Agent -> Button({ env.scope.launch { runCatching { env.session.withApi { a, id -> a.updateAgent(id) } }.onSuccess { env.controller.consumeRestarts(r) } } }) { Text("Restart agent") }
-                        Restart.Lsp -> Button({ env.scope.launch { runCatching { env.session.withApi { a, id -> a.stopLsps(id) } }.onSuccess { env.controller.consumeRestarts(r) } } }) { Text("Restart") }
+                        Restart.Agent -> GradientButton("Restart agent", { env.scope.launch { runCatching { env.session.withApi { a, id -> a.updateAgent(id) } }.onSuccess { env.controller.consumeRestarts(r) } } })
+                        Restart.Lsp -> GradientButton("Restart", { env.scope.launch { runCatching { env.session.withApi { a, id -> a.stopLsps(id) } }.onSuccess { env.controller.consumeRestarts(r) } } })
                         Restart.Crush -> Row {
                             TextButton({ env.controller.consumeRestarts(r) }) { Text("Dismiss") }
-                            Button({ confirm = true }) { Text("Restart Crush") }
+                            GradientButton("Restart Crush", { confirm = true })
                         }
                         else -> TextButton({ env.controller.consumeRestarts(r) }) { Text("Dismiss") }
                     }
@@ -204,22 +215,15 @@ private fun RestartBar(pending: Set<Restart>, env: SettingsEnv, app: dev.ilgax.c
 
 @Composable
 private fun Home(env: SettingsEnv) {
-    Text("Configure the Crush that runs this workspace. Pick where changes are saved above.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    SettingsArea.entries.forEach { a ->
-        Card(Modifier.fillMaxWidth().clickable { env.navigate("area/${a.name}") }) {
-            Column(Modifier.padding(16.dp)) {
-                Text(a.title, style = MaterialTheme.typography.titleMedium)
-                Text(areaSummary(a), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    SettingsGroup(null) {
+        SettingsArea.entries.forEachIndexed { i, a ->
+            if (i > 0) GroupDivider(16.dp)
+            SettingsRow(
+                a.title, onClick = { env.navigate("area/${a.name}") },
+                trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline) },
+            )
         }
     }
-}
-
-private fun areaSummary(a: SettingsArea) = when (a) {
-    SettingsArea.Models -> "Large and small model, providers, API keys, Hyper sign-in."
-    SettingsArea.Permissions -> "Permission mode, allowed tools and commands."
-    SettingsArea.McpSkills -> "MCP servers and skills."
-    SettingsArea.Options -> "Context, attribution, theme, language servers and everything else."
 }
 
 @Composable
@@ -245,12 +249,15 @@ private fun EntityPage(route: String, env: SettingsEnv, back: () -> Unit) {
 @Composable
 private fun SearchPage(env: SettingsEnv, reveal: (String) -> Unit) {
     var q by remember { mutableStateOf("") }
-    OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search every setting") })
+    OutlinedTextField(
+        q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search every setting") },
+        leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(28.dp),
+    )
     val hits = SettingsCatalog.search(q)
-    if (q.isNotBlank() && hits.isEmpty()) Text("Nothing matches.", style = MaterialTheme.typography.bodyMedium)
+    if (q.isNotBlank() && hits.isEmpty()) Text("None", style = MaterialTheme.typography.bodyMedium)
     hits.forEach { (spec, st) ->
         if (spec.entity == null) {
-            Text(spec.title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            GroupHeader(spec.title)
             SettingRow(st, env.actions(st))
         } else {
             Card(Modifier.fillMaxWidth().clickable { reveal(spec.id); env.navigate("area/${spec.area.name}") }) {
@@ -274,19 +281,32 @@ fun TieredBody(
     override: (Setting) -> RowActions? = { null },
 ) {
     val open = env.isExpanded(expandKey) || specs.any { env.isExpanded(it.id) }
-    specs.forEach { sc -> sc.settings.filter { it.tier == Tier.Primary }.forEach { SettingRow(it, override(it) ?: env.actions(it, keys)) } }
+    val primary = specs.flatMap { sc -> sc.settings.filter { it.tier == Tier.Primary } }
+    if (primary.isNotEmpty()) SettingsGroup(null) {
+        primary.forEachIndexed { i, st ->
+            if (i > 0) GroupDivider(16.dp)
+            SettingRow(st, override(st) ?: env.actions(st, keys), card = false)
+        }
+    }
     primaryExtra?.invoke()
     val rest = specs.map { sc -> sc to sc.groups.map { g -> g to g.settings.filter { it.tier == Tier.More } }.filter { it.second.isNotEmpty() } }.filter { it.second.isNotEmpty() }
     if (rest.isNotEmpty() || more != null) {
-        TextButton({ env.toggle(expandKey) }) { Text(if (open) "Show less" else "Show more") }
-        if (open) {
-            rest.forEach { (sc, groups) ->
-                groups.forEach { (g, items) ->
-                    SectionLabel(if (specs.size > 1) "${sc.title}: ${g.title}" else g.title)
-                    items.forEach { SettingRow(it, override(it) ?: env.actions(it, keys)) }
+        val haptics = rememberHaptics()
+        TextButton({ haptics.tap(); env.toggle(expandKey) }) { Text(if (open) "Show less" else "Show more") }
+        AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                rest.forEach { (sc, groups) ->
+                    groups.forEach { (g, items) ->
+                        SettingsGroup(if (specs.size > 1) "${sc.title}: ${g.title}" else g.title) {
+                            items.forEachIndexed { i, st ->
+                                if (i > 0) GroupDivider(16.dp)
+                                SettingRow(st, override(st) ?: env.actions(st, keys), card = false)
+                            }
+                        }
+                    }
                 }
+                more?.invoke()
             }
-            more?.invoke()
         }
     }
 }

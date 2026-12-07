@@ -84,7 +84,7 @@ fun TerminalScreen(connection: ServerConnection, cwd: String?) {
 @Composable
 private fun ExtraKeys(link: TerminalLink) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 6.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Key("Esc") { link.sendText("\u001b") }
@@ -101,7 +101,10 @@ private fun ExtraKeys(link: TerminalLink) {
 
 @Composable
 private fun Key(label: String, onClick: () -> Unit) {
-    androidx.compose.material3.AssistChip(onClick, { Text(label) })
+    androidx.compose.material3.AssistChip(
+        onClick, { Text(label, style = dev.ilgax.crushmobile.ui.theme.MonoLabel.copy(letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)) },
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    )
 }
 
 /** One terminal: the SSH PTY channel, the local pty session and the glue between them. */

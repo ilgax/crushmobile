@@ -91,7 +91,6 @@ private fun Waiting(s: HyperSignInState.Waiting, onCancel: () -> Unit) {
     LaunchedEffect(s) {
         while (true) { remaining = secondsLeft(s); delay(1000) }
     }
-    Text("Enter this code on the Hyper page, then approve the sign-in.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(s.userCode, fontSize = 40.sp, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton({ clipboard.setText(AnnotatedString(s.userCode)) }) { Text("Copy code") }

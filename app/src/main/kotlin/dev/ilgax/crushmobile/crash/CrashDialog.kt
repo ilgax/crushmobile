@@ -2,6 +2,7 @@ package dev.ilgax.crushmobile.crash
 
 import android.content.Intent
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -18,7 +19,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import dev.ilgax.crushmobile.ui.theme.CodeStyle
+import dev.ilgax.crushmobile.ui.components.CodeBox
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
 
 /** "The app crashed last time", with the report to copy or share (D35). Shown once, until dismissed. */
 @Composable
@@ -26,24 +29,22 @@ fun CrashDialog() {
     val ctx = LocalContext.current
     var report by remember { mutableStateOf(CrashReporter.pending(ctx)) }
     val clipboard = LocalClipboardManager.current
+    val haptics = rememberHaptics()
     val text = report ?: return
     AlertDialog(
         onDismissRequest = {},
         title = { Text("The app crashed last time") },
         text = {
             androidx.compose.foundation.layout.Column {
-                Text("Copy or share this report when you ask for help. It stays on this phone unless you send it.", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text.lineSequence().take(40).joinToString("\n"), Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                    style = CodeStyle,
-                )
+                CodeBox(text.lineSequence().take(40).joinToString("\n"), Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
             }
         },
         confirmButton = {
-            TextButton({
+            GradientButton("Share", {
+                haptics.confirm()
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                 ctx.startActivity(Intent.createChooser(send, "Share crash report"))
-            }) { Text("Share") }
+            })
         },
         dismissButton = {
             androidx.compose.foundation.layout.Row {

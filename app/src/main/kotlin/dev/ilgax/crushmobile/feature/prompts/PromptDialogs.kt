@@ -26,7 +26,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ilgax.crushmobile.domain.connection.PasswordAnswer
 import dev.ilgax.crushmobile.session.Prompt
 import dev.ilgax.crushmobile.session.PromptBridge
-import dev.ilgax.crushmobile.ui.theme.CodeStyle
+import dev.ilgax.crushmobile.ui.components.CodeBox
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
 
 /** Dialogs for questions the SSH layer blocks on: unknown host key (TOFU, D23) and password (D30). */
 @Composable
@@ -41,22 +44,19 @@ fun PromptDialogs(bridge: PromptBridge) {
 
 @Composable
 private fun HostKeyDialog(p: Prompt.HostKey) {
+    val haptics = rememberHaptics()
     AlertDialog(
         onDismissRequest = { p.answer.complete(false) },
         title = { Text("Trust this server?") },
         text = {
             Column {
-                Text(
-                    "First connection to ${p.host}:${p.port} (${p.profileName}). Compare the fingerprint with the one " +
-                        "your server shows (ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub) before you trust it.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Text("${p.host}:${p.port}", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
-                Text(p.keyType, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(p.fingerprint, style = CodeStyle)
+                Text(p.keyType.uppercase(), Modifier.padding(bottom = 4.dp), style = MonoLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CodeBox(p.fingerprint)
             }
         },
-        confirmButton = { TextButton({ p.answer.complete(true) }) { Text("Trust and connect") } },
+        confirmButton = { GradientButton("Trust and connect", { haptics.confirm(); p.answer.complete(true) }) },
         dismissButton = { TextButton({ p.answer.complete(false) }) { Text("Cancel") } },
     )
 }
@@ -65,29 +65,30 @@ private fun HostKeyDialog(p: Prompt.HostKey) {
 private fun PasswordDialog(p: Prompt.Password) {
     var password by remember(p) { mutableStateOf("") }
     var remember by remember(p) { mutableStateOf(false) }
-    val done: () -> Unit = { p.answer.complete(PasswordAnswer(password.toCharArray(), remember)) }
+    val haptics = rememberHaptics()
+    val done: () -> Unit = { haptics.confirm(); p.answer.complete(PasswordAnswer(password.toCharArray(), remember)) }
     AlertDialog(
         onDismissRequest = { p.answer.complete(null) },
         title = { Text("SSH password") },
         text = {
             Column {
                 Text(
-                    (if (p.retry) "That password was not accepted. " else "") + "Password for ${p.user}@${p.host} (${p.profileName}).",
+                    (if (p.retry) "That password was not accepted. " else "") + "${p.user}@${p.host}",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
-                    password, { password = it }, singleLine = true, label = { Text("Password") },
+                    password, { password = it }, shape = MaterialTheme.shapes.medium, singleLine = true, label = { Text("Password") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(remember, { remember = it })
-                    Text("Remember (encrypted on this phone)", style = MaterialTheme.typography.bodyMedium)
+                    Text("Remember (encrypted on this device)", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },
-        confirmButton = { TextButton(done, enabled = password.isNotEmpty()) { Text("Log in") } },
+        confirmButton = { GradientButton("Log in", done, enabled = password.isNotEmpty()) },
         dismissButton = { TextButton({ p.answer.complete(null) }) { Text("Cancel") } },
     )
 }

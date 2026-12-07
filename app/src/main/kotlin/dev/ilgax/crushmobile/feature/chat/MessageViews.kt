@@ -50,14 +50,16 @@ import dev.ilgax.crushmobile.domain.chat.Block
 import dev.ilgax.crushmobile.domain.chat.ChatItem
 import dev.ilgax.crushmobile.domain.chat.ToolItem
 import dev.ilgax.crushmobile.domain.chat.ToolStatus
+import dev.ilgax.crushmobile.ui.components.pulse
 import dev.ilgax.crushmobile.ui.theme.CodeStyle
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
 import dev.ilgax.crushmobile.ui.theme.crush
 
 @Composable
 fun UserBubble(item: ChatItem.User) {
     Row(Modifier.fillMaxWidth().padding(start = 48.dp), horizontalArrangement = Arrangement.End) {
         MessageMenu(item.text) { Surface(
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp),
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
         ) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -97,7 +99,7 @@ fun AssistantView(item: ChatItem.Assistant) {
         item.footer?.let { f ->
             Text(
                 listOfNotNull(f.model, f.provider?.let { "via $it" }, f.seconds?.let { "in ${formatDuration(it * 1000)}" }).joinToString(" \u00b7 "),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                style = MonoLabel.copy(letterSpacing = 0.sp), color = MaterialTheme.colorScheme.outline,
             )
         }
         if (item.streaming && item.blocks.none { it is Block.Text || it is Block.Tool || it is Block.Reasoning }) TypingDots()
@@ -108,15 +110,16 @@ fun AssistantView(item: ChatItem.Assistant) {
 @Composable
 fun ReasoningBlock(b: Block.Reasoning) {
     var open by rememberSaveable(b.text.take(24)) { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateContentSize()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateContentSize()) {
         Column {
             Row(Modifier.clickable { open = !open }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!b.finished) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.crush.busy)
+                if (!b.finished) Box(Modifier.size(14.dp).padding(3.dp).pulse(true).background(MaterialTheme.crush.busy, CircleShape))
                 else Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
                 Spacer(Modifier.width(10.dp))
                 Text(
                     if (b.finished) "Thought" + (b.durationMs?.let { " for ${it / 1000}s" } ?: "") else "Thinking…",
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).pulse(!b.finished),
                 )
                 Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, if (open) "Collapse" else "Expand", tint = MaterialTheme.colorScheme.outline)
             }
@@ -133,7 +136,7 @@ fun ReasoningBlock(b: Block.Reasoning) {
 /** The checklist a `todos` call set, as a card (D52). */
 @Composable
 internal fun TodosCard(todos: List<dev.ilgax.crushmobile.api.model.Todo>) {
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("To-Do ${todos.count { it.status == TodoStatus.COMPLETED }}/${todos.size}", style = MaterialTheme.typography.labelLarge)
             TodoList(todos)
@@ -163,7 +166,7 @@ fun TypingDots() {
 @Composable
 fun ReportCard(item: ChatItem.Report) {
     var open by rememberSaveable(item.key) { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize()) {
         Column {
             Row(Modifier.clickable { open = !open }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (item.failed) Icons.Filled.Close else Icons.Filled.Check, null, Modifier.size(16.dp), tint = if (item.failed) MaterialTheme.colorScheme.error else MaterialTheme.crush.success)
@@ -217,10 +220,10 @@ internal fun ImageDialog(base64: String, name: String, onClose: () -> Unit) {
 /** A reply that stopped abnormally: refused by the provider or cut off at the token limit (D53). */
 @Composable
 private fun ReplyNoticeCard(n: dev.ilgax.crushmobile.domain.chat.ReplyNotice) {
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f), modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(n.tag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onError,
+                Text(n.tag, style = MonoLabel, color = MaterialTheme.colorScheme.onError,
                     modifier = Modifier.background(MaterialTheme.colorScheme.error, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(n.title, style = MaterialTheme.typography.titleSmall)

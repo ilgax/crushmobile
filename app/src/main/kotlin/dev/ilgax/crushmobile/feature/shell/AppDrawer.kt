@@ -55,8 +55,19 @@ import dev.ilgax.crushmobile.domain.connection.ConnectionState
 import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
 import dev.ilgax.crushmobile.domain.profile.FolderLabels
 import dev.ilgax.crushmobile.domain.profile.ProfileKind
-import dev.ilgax.crushmobile.ui.components.SectionLabel
+import dev.ilgax.crushmobile.ui.components.CrushWordmark
+import dev.ilgax.crushmobile.ui.components.GroupDivider
+import dev.ilgax.crushmobile.ui.components.GroupHeader
+import dev.ilgax.crushmobile.ui.components.SettingsGroup
+import dev.ilgax.crushmobile.ui.components.StatusChip
+import dev.ilgax.crushmobile.ui.components.StripeDivider
 import dev.ilgax.crushmobile.ui.components.StatusDot
+import dev.ilgax.crushmobile.ui.components.pulse
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.ui.unit.sp
 import dev.ilgax.crushmobile.ui.theme.crush
 
 /** Connections -> workspaces -> sessions, new session and settings (D27). */
@@ -76,24 +87,26 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
     var failures by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(workspace?.path) { picked = emptySet() }
     androidx.activity.compose.BackHandler(enabled = picked.isNotEmpty()) { picked = emptySet() }
-    val selectedName = vm.selectedProfile.collectAsStateWithLifecycle().value?.name.orEmpty()
+    val haptics = rememberHaptics()
 
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxSize()) {
-            if (picked.isEmpty()) Column(Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
-                Text("Crush", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                Text("Mobile client", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (picked.isEmpty()) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 14.dp)) {
+                CrushWordmark()
+                Text("MOBILE CLIENT", Modifier.padding(top = 2.dp), style = MonoLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ picked = emptySet() }) { Icon(Icons.Filled.Close, "Exit selection") }
                 Text("${picked.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 IconButton({ confirmMany = true }) { Icon(Icons.Filled.Delete, "Delete selected sessions", tint = MaterialTheme.colorScheme.error) }
             }
+            StripeDivider(Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f)) {
-                item { SectionLabel("Connections") }
+                item { GroupHeader("Connections", Modifier.padding(horizontal = 4.dp)) }
                 if (profiles.isEmpty()) {
                     item {
                         Text(
-                            "No connections yet.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            "No connections", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -101,6 +114,7 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
                 items(profiles, key = { it.id }) { p ->
                     val conn = live[p.id]
                     val state = conn?.state?.collectAsStateWithLifecycle()?.value ?: ConnectionState.Disconnected
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
                     ConnectionRow(
                         p, state, selected = p.id == selected,
                         onClick = { vm.selectProfile(p.id); closeDrawer() },
@@ -110,23 +124,26 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
                         onDelete = { deleting = p },
                         onCrushSettings = { if (state is ConnectionState.Connected) { vm.openCrushSettings(p.id); closeDrawer() } else connectOffer = p },
                     )
-                    if (p.id == selected && state is ConnectionState.Connected) {
-                        WorkspaceList(
-                            p, workspace, vm, closeDrawer, onOpenFolder = { openFolderDialog = true },
-                        )
-                        val open = workspace as? WorkspaceUi.Open
-                        if (open != null) SessionList(open, sessionId, vm, closeDrawer, picked) { picked = it }
+                    }
+                    AnimatedVisibility(p.id == selected && state is ConnectionState.Connected) {
+                        Column {
+                            WorkspaceList(
+                                p, workspace, vm, closeDrawer, onOpenFolder = { openFolderDialog = true },
+                            )
+                            val open = workspace as? WorkspaceUi.Open
+                            if (open != null) SessionList(open, sessionId, vm, closeDrawer, picked) { picked = it }
+                        }
                     }
                 }
                 item {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 16.dp))
+                    Spacer(Modifier.height(8.dp))
                     DrawerAction("Add SSH server", Icons.Filled.Add) { vm.navigate(Screen.EditConnection(null)); closeDrawer() }
                     if (profiles.none { it.kind == ProfileKind.LocalTermux }) {
-                        DrawerAction("Set up Termux on this phone", Icons.Filled.Add) { vm.navigate(Screen.TermuxSetup); closeDrawer() }
+                        DrawerAction("Set up Termux on this device", Icons.Filled.Add) { vm.navigate(Screen.TermuxSetup); closeDrawer() }
                     }
                 }
             }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             DrawerAction("Settings", Icons.Filled.Settings) { vm.navigate(Screen.Settings); closeDrawer() }
             Spacer(Modifier.height(8.dp))
         }
@@ -136,10 +153,11 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
         OpenFolderDialog(initial = vm.defaultFolder.value, onDismiss = { openFolderDialog = false }, onOpen = { vm.openWorkspace(it); openFolderDialog = false; closeDrawer() })
     }
     if (confirmMany) AlertDialog(
-        onDismissRequest = { confirmMany = false }, title = { Text("Are you sure?") },
-        text = { Text("Delete ${picked.size} sessions? Their messages are removed from Crush on $selectedName. This can't be undone.") },
+        onDismissRequest = { confirmMany = false }, title = { Text("Delete ${picked.size} sessions?") },
+        text = { Text("Can't be undone.") },
         confirmButton = {
             TextButton({
+                haptics.confirm()
                 confirmMany = false
                 val ids = picked.toList(); picked = emptySet()
                 vm.deleteSessions(ids) { failures = it }
@@ -156,7 +174,6 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
         AlertDialog(
             onDismissRequest = { connectOffer = null },
             title = { Text("Connect to ${p.name}?") },
-            text = { Text("Crush settings need a connected server. Connect now and open them?") },
             confirmButton = { TextButton({ connectOffer = null; vm.openCrushSettings(p.id); closeDrawer() }) { Text("Connect") } },
             dismissButton = { TextButton({ connectOffer = null }) { Text("Cancel") } },
         )
@@ -164,9 +181,9 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
     deleting?.let { p ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete ${p.name}?") },
-            text = { Text("The saved connection, its imported key and remembered password are removed from this phone. The server and its sessions are not touched.") },
-            confirmButton = { TextButton({ vm.deleteProfile(p); deleting = null }) { Text("Delete") } },
+            title = { Text("Delete connection ${p.name}?") },
+            text = { Text("Can't be undone.") },
+            confirmButton = { TextButton({ haptics.confirm(); vm.deleteProfile(p); deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
         )
     }
@@ -197,27 +214,31 @@ private fun ConnectionRow(
     onCrushSettings: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    val dot = when (state) {
-        is ConnectionState.Connected -> MaterialTheme.crush.success
-        is ConnectionState.Connecting -> MaterialTheme.crush.warning
-        is ConnectionState.Failed -> MaterialTheme.colorScheme.error
-        ConnectionState.Disconnected -> MaterialTheme.colorScheme.outline
+    val (label, color) = when (state) {
+        is ConnectionState.Connected -> "connected" to MaterialTheme.crush.success
+        is ConnectionState.Connecting -> "connecting" to MaterialTheme.crush.warning
+        is ConnectionState.Failed -> "offline" to MaterialTheme.colorScheme.error
+        ConnectionState.Disconnected -> "offline" to MaterialTheme.colorScheme.outline
     }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-            .clickable(onClick = onClick).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth()
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f) else Color.Transparent)
+            .clickable(onClick = onClick).padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusDot(dot)
+        Icon(
+            if (p.kind == ProfileKind.LocalTermux) Icons.Filled.Phone else dev.ilgax.crushmobile.feature.chat.ChatIcons.Server, null, Modifier.size(24.dp),
+            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (p.kind == ProfileKind.LocalTermux) "Termux on this phone" else "${p.user}@${p.host}" + if (p.port != 22) ":${p.port}" else "",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (p.kind == ProfileKind.LocalTermux) "Termux on this device" else "${p.user}@${p.host}" + if (p.port != 22) ":${p.port}" else "",
+                style = MonoLabel.copy(letterSpacing = 0.sp, fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            StatusChip(label, color, Modifier.padding(top = 4.dp), pulsing = state is ConnectionState.Connecting)
         }
         IconButton(onClick = { menu = true }) {
             Icon(Icons.Filled.MoreVert, "More")
@@ -226,7 +247,7 @@ private fun ConnectionRow(
                 DropdownMenuItem({ Text("Crush settings") }, { menu = false; onCrushSettings() })
                 DropdownMenuItem({ Text("Edit") }, { menu = false; onEdit() })
                 if (state is ConnectionState.Connected) DropdownMenuItem({ Text("Disconnect") }, { menu = false; onDisconnect() })
-                DropdownMenuItem({ Text("Delete") }, { menu = false; onDelete() })
+                DropdownMenuItem({ Text("Delete", color = MaterialTheme.colorScheme.error) }, { menu = false; onDelete() })
             }
         }
     }
@@ -236,22 +257,22 @@ private fun ConnectionRow(
 @Composable
 private fun WorkspaceList(p: ConnectionProfile, workspace: WorkspaceUi?, vm: AppViewModel, closeDrawer: () -> Unit, onOpenFolder: () -> Unit) {
     val recents = vm.profiles.collectAsStateWithLifecycle().value.firstOrNull { it.id == p.id }?.recentWorkspaces.orEmpty()
-    Column(Modifier.padding(start = 28.dp)) {
-        SectionLabel("Folders")
+    SettingsGroup("Folders", Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         val labels = remember(recents) { FolderLabels.of(recents) }
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-        recents.forEach { path ->
+        recents.forEachIndexed { i, path ->
             val sel = workspace?.path == path
             var menu by remember { mutableStateOf(false) }
+            if (i > 0) GroupDivider(16.dp)
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+                Modifier.fillMaxWidth()
                     .background(if (sel) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
                     .combinedClickable(onClick = { vm.openWorkspace(path); closeDrawer() }, onLongClick = { menu = true })
-                    .padding(start = 12.dp),
+                    .padding(start = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    labels[path] ?: path, Modifier.weight(1f).padding(vertical = 10.dp),
+                    labels[path] ?: path, Modifier.weight(1f).padding(vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -264,6 +285,7 @@ private fun WorkspaceList(p: ConnectionProfile, workspace: WorkspaceUi?, vm: App
                 }
             }
         }
+        if (recents.isNotEmpty()) GroupDivider(16.dp)
         TextButton(onOpenFolder, Modifier.padding(horizontal = 4.dp)) { Text("Open folder…") }
     }
 }
@@ -271,14 +293,12 @@ private fun WorkspaceList(p: ConnectionProfile, workspace: WorkspaceUi?, vm: App
 @Composable
 private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppViewModel, closeDrawer: () -> Unit, picked: Set<String>, setPicked: (Set<String>) -> Unit) {
     val sessions by open.session.sessions.collectAsStateWithLifecycle()
-    Column(Modifier.padding(start = 28.dp)) {
-        SectionLabel("Sessions")
+    SettingsGroup("Sessions", Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         var confirm by remember { mutableStateOf<Session?>(null) }
-        val server = vm.selectedProfile.collectAsStateWithLifecycle().value?.name.orEmpty()
         // Filter by title, fuzzy like Crush's session picker (D54).
         var query by rememberSaveable { mutableStateOf("") }
         if (sessions.isNotEmpty()) androidx.compose.material3.OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true,
+            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), singleLine = true,
             placeholder = { Text("Search sessions") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = if (query.isNotEmpty()) ({ IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear the search") } }) else null,
@@ -286,18 +306,19 @@ private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppView
         )
         val shown = remember(sessions, query) { dev.ilgax.crushmobile.domain.chat.Fuzzy.filter(sessions, query) { it.title.ifBlank { "New session" } } }
         if (sessions.isNotEmpty() && shown.isEmpty()) {
-            Text("No sessions match", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No matches", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        shown.forEach { s -> SessionRow(
+        shown.forEachIndexed { i, s -> if (i > 0) GroupDivider(16.dp); SessionRow(
             s, s.id == selectedId, picked = if (picked.isEmpty()) null else s.id in picked,
             onClick = { if (picked.isEmpty()) { vm.selectSession(s.id); closeDrawer() } else setPicked(if (s.id in picked) picked - s.id else picked + s.id) },
             onLongClick = { setPicked(if (s.id in picked) picked - s.id else picked + s.id) }, onSettings = { vm.openSessionSettings(s.id); closeDrawer() }, onDelete = { confirm = s }) }
         confirm?.let { s ->
-            ConfirmDeleteSessionDialog(s.title, server, onConfirm = { vm.deleteSession(s.id); confirm = null }, onDismiss = { confirm = null })
+            ConfirmDeleteSessionDialog(s.title, onConfirm = { vm.deleteSession(s.id); confirm = null }, onDismiss = { confirm = null })
         }
         if (sessions.isEmpty()) {
-            Text("No sessions yet", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No sessions", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (sessions.isNotEmpty()) GroupDivider(16.dp)
         TextButton({ vm.newSession(); closeDrawer() }, Modifier.padding(horizontal = 4.dp)) {
             Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New session")
         }
@@ -312,18 +333,20 @@ private fun SessionRow(
     var menu by remember { mutableStateOf(false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth()
             .background(if (picked == true) MaterialTheme.colorScheme.secondaryContainer else if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick() })
-            .padding(start = 12.dp),
+            .padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (picked != null) { androidx.compose.material3.Checkbox(picked, null, Modifier.size(24.dp)); Spacer(Modifier.width(10.dp)) }
-        if (s.isBusy) { StatusDot(MaterialTheme.crush.busy); Spacer(Modifier.width(10.dp)) }
-        Text(
-            s.title.ifBlank { "New session" }, Modifier.weight(1f).padding(vertical = 10.dp),
-            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        if (s.isBusy) { StatusDot(MaterialTheme.crush.busy, modifier = Modifier.pulse(true)); Spacer(Modifier.width(10.dp)) }
+        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            Text(s.title.ifBlank { "New session" }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            relativeTime(s.updatedAt)?.let {
+                Text(it, style = MonoLabel.copy(letterSpacing = 0.sp, fontSize = 10.sp), color = MaterialTheme.colorScheme.outline, maxLines = 1)
+            }
+        }
         if (picked == null) IconButton({ menu = true }, Modifier.size(36.dp)) {
             Icon(Icons.Filled.MoreVert, "Session menu", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
             DropdownMenu(menu, { menu = false }) {
@@ -342,9 +365,7 @@ private fun OpenFolderDialog(initial: String, onDismiss: () -> Unit, onOpen: (St
         title = { Text("Open folder") },
         text = {
             Column {
-                Text("Absolute path on the server (or in Termux), e.g. /home/me/project. ~ is the home folder.", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(path, { path = it }, singleLine = true, label = { Text("Path") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(path, { path = it }, singleLine = true, label = { Text("Path") }, placeholder = { Text("/path") }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = { TextButton({ onOpen(path) }, enabled = path.isNotBlank()) { Text("Open") } },
@@ -354,11 +375,26 @@ private fun OpenFolderDialog(initial: String, onDismiss: () -> Unit, onOpen: (St
 
 /** The "Are you sure?" before a session is deleted (D47), shared by the drawer menu and the session settings. */
 @Composable
-fun ConfirmDeleteSessionDialog(title: String, server: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmDeleteSessionDialog(title: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val haptics = rememberHaptics()
     AlertDialog(
-        onDismissRequest = onDismiss, title = { Text("Are you sure?") },
-        text = { Text("Delete session \"${title.ifBlank { "New session" }}\"? Its messages are removed from Crush on $server. This can't be undone.") },
-        confirmButton = { TextButton(onConfirm) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        onDismissRequest = onDismiss, title = { Text("Delete \"${title.ifBlank { "New session" }}\"?") },
+        text = { Text("Can't be undone.") },
+        confirmButton = { TextButton({ haptics.confirm(); onConfirm() }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
+}
+
+/** "5m ago" style label of an epoch timestamp (seconds, or milliseconds when large); null when unknown. */
+private fun relativeTime(epoch: Long, now: Long = System.currentTimeMillis()): String? {
+    if (epoch <= 0) return null
+    val ms = if (epoch < 100_000_000_000L) epoch * 1000 else epoch
+    val m = ((now - ms) / 60_000).coerceAtLeast(0)
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "${m}m ago"
+        m < 60 * 24 -> "${m / 60}h ago"
+        m < 60 * 24 * 30 -> "${m / (60 * 24)}d ago"
+        else -> "${m / (60 * 24 * 30)}mo ago"
+    }
 }

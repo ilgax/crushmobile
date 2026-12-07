@@ -5,7 +5,7 @@ public data class ShizukuProbe(val skillInstalled: Boolean, val rishPath: String
 
 /**
  * The "Shizuku skill": a Crush skill (SKILL.md) installed into Crush's global skills directory
- * in Termux, so Crush can look at and control the phone through Shizuku's `rish`.
+ * in Termux, so Crush can look at and control the device through Shizuku's `rish`.
  *
  * Scripts are plain POSIX sh like [TermuxScripts] and `$$"""` strings: a single `$` is shell,
  * `$$name` is Kotlin.
@@ -22,13 +22,13 @@ public object ShizukuSkill {
     public val skillMd: String = $$"""
         ---
         name: shizuku
-        description: Look at and control this Android phone through Shizuku's rish, which runs commands as the ADB shell user. Use when the user asks to see the screen, read what an app shows, list apps, check device info or logs, tap, swipe, type, press keys, open an app, URL or intent, or run any other adb shell command on this phone.
+        description: Look at and control this Android device through Shizuku's rish, which runs commands as the ADB shell user. Use when the user asks to see the screen, read what an app shows, list apps, check device info or logs, tap, swipe, type, press keys, open an app, URL or intent, or run any other adb shell command on this device.
         ---
         <!-- Installed by Crush Mobile; turning the switch off removes this file. -->
 
-        # Shizuku (phone control)
+        # Shizuku (device control)
 
-        Crush runs in Termux on the phone it controls. `rish` (from Shizuku) gives a
+        Crush runs in Termux on the device it controls. `rish` (from Shizuku) gives a
         shell with ADB `shell` user rights, so `rish -c '<command>'` can do what
         `adb shell <command>` can.
 
@@ -69,7 +69,7 @@ public object ShizukuSkill {
         ## Anything else
 
         Any other `adb shell` command works the same way through `rish -c`. This is
-        the user's own phone: say what you are about to do, and ask before anything
+        the user's own device: say what you are about to do, and ask before anything
         destructive or hard to undo (uninstalling, clearing data, changing settings,
         sending messages, paying, deleting files).
     """.trimIndent() + "\n"

@@ -10,9 +10,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.GroupDivider
+import dev.ilgax.crushmobile.ui.components.SettingsGroup
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -34,30 +35,26 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun WorkspaceChooser(vm: AppViewModel) {
     val profile by vm.selectedProfile.collectAsStateWithLifecycle()
     val default by vm.defaultFolder.collectAsStateWithLifecycle()
+    val haptics = rememberHaptics()
     var path by remember(profile?.id, default) { mutableStateOf(default) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Open a folder", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Crush works on a folder of the machine you connected to. Press Open, or enter an absolute path (~ is the home folder).",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         OutlinedTextField(
-            path, { path = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Folder path") },
+            path, { path = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Folder path") }, shape = MaterialTheme.shapes.medium,
             placeholder = { Text("~/projects or /home/me/project") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { if (path.isNotBlank()) vm.openWorkspace(path) }),
         )
-        Button({ vm.openWorkspace(path) }, enabled = path.isNotBlank()) { Text("Open") }
+        GradientButton("Open", { haptics.confirm(); vm.openWorkspace(path) }, enabled = path.isNotBlank())
         val recents = profile?.recentWorkspaces.orEmpty()
         if (recents.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text("Recent", style = MaterialTheme.typography.titleMedium)
-            recents.forEach { r ->
-                Card(
-                    Modifier.fillMaxWidth().clickable { vm.openWorkspace(r) },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                ) {
-                    Text(r, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+            SettingsGroup("Recent", Modifier.padding(top = 8.dp)) {
+                recents.forEachIndexed { i, r ->
+                    if (i > 0) GroupDivider(16.dp)
+                    Text(
+                        r, Modifier.fillMaxWidth().clickable { vm.openWorkspace(r) }.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                    )
                 }
             }
         }

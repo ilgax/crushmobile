@@ -1,6 +1,10 @@
 package dev.ilgax.crushmobile.feature.shell
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -41,7 +45,11 @@ private val TerminalIcon = icon("Terminal", "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModeSwitch(tab: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier) {
+    val haptics = rememberHaptics()
+    Row(
+        modifier.padding(horizontal = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer).padding(3.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
         listOf(Tab.Chat to ChatIcon, Tab.Terminal to TerminalIcon).forEach { (t, vec) ->
             val label = if (t == Tab.Chat) "Chat" else "Terminal"
             val selected = tab == t
@@ -50,12 +58,13 @@ fun ModeSwitch(tab: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier)
                 tooltip = { PlainTooltip { Text(label) } },
                 state = rememberTooltipState(),
             ) {
-                IconButton({ onSelect(t) }, Modifier.size(48.dp)) {
+                IconButton({ if (!selected) haptics.tap(); onSelect(t) }, Modifier.size(40.dp)) {
+                    val bg by animateColorAsState(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, label = "modeBg")
                     Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
+                        Modifier.size(34.dp).clip(CircleShape).background(bg),
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
-                        Icon(vec, label, tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(vec, label, Modifier.size(20.dp), tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

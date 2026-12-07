@@ -57,6 +57,34 @@ class TermuxProvisionerTest {
     }
 
     @Test
+    fun `publishes the crush download progress while installing and clears it after`() = runBlocking {
+        val seen = mutableListOf<Float?>()
+        lateinit var p: TermuxProvisioner
+        val r = FakeRunner { s ->
+            when {
+                s == TermuxScripts.probe -> ok(probeOut)
+                s.contains("ssh-keygen") -> ok("$hostKeyLine\nssh config ok\n")
+                s == TermuxScripts.downloadProgress -> ok("total=200\ngot=50\n")
+                s.contains("checksums.txt") -> { Thread.sleep(0); ok() }
+                else -> ok()
+            }
+        }
+        val slow = object : TermuxRunner {
+            override suspend fun run(script: String, timeoutMs: Long): TermuxResult {
+                if (script.contains("checksums.txt")) {
+                    kotlinx.coroutines.delay(2_000)
+                    seen += p.state.value.crushDownload
+                }
+                return r.run(script, timeoutMs)
+            }
+        }
+        p = TermuxProvisioner(slow, key, InMemoryKnownHostsStore(), { })
+        assertNotNull(p.run())
+        assertEquals(listOf<Float?>(0.25f), seen)
+        assertNull(p.state.value.crushDownload)
+    }
+
+    @Test
     fun `skips installs that are already done`() = runBlocking {
         val r = runner(probe = "user=u\narch=aarch64\nsshd=1\ncurl=1\ncrush=crush version 0.105.0\nsshd_running=1\n")
         val p = TermuxProvisioner(r, key, InMemoryKnownHostsStore(), { })

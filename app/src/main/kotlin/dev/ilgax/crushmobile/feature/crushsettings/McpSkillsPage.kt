@@ -29,7 +29,7 @@ import dev.ilgax.crushmobile.api.model.MCPClientInfo
 import dev.ilgax.crushmobile.api.model.SkillInfo
 import dev.ilgax.crushmobile.domain.settings.Restart
 import dev.ilgax.crushmobile.domain.settings.SettingsCatalog
-import dev.ilgax.crushmobile.ui.components.SectionLabel
+import dev.ilgax.crushmobile.ui.components.GroupHeader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -55,12 +55,12 @@ fun McpSkillsPage(env: SettingsEnv) {
     }
     LaunchedEffect(env.config) { load() }
 
-    SectionLabel("MCP servers running")
+    GroupHeader("MCP servers running")
     val loaded = states.values.filter { it.loaded() }
-    if (loaded.isEmpty()) Text("No MCP server is running.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (loaded.isEmpty()) Text("None", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     loaded.forEach { McpRow(it, env) }
-    SectionLabel("Skills loaded")
-    if (skills.isEmpty()) Text("No skills loaded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    GroupHeader("Skills loaded")
+    if (skills.isEmpty()) Text("None", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     skills.forEach { sk ->
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Text(sk.name.ifBlank { sk.id }, style = MaterialTheme.typography.titleSmall)
@@ -69,21 +69,21 @@ fun McpSkillsPage(env: SettingsEnv) {
     }
 
     TieredBody(listOf(SettingsCatalog.skills), emptyList(), env, "area/McpSkills", more = {
-        SectionLabel("All MCP servers")
+        GroupHeader("All MCP servers")
         val configured = (env.controller.value("mcp") as? JsonObject)?.keys.orEmpty()
         val notLoaded = (configured + states.keys).distinct().filter { states[it]?.loaded() != true }
         notLoaded.forEach { name -> McpRow(states[name] ?: MCPClientInfo(name = name, state = "disabled"), env) }
-        if (notLoaded.isEmpty()) Text("Every configured server is loaded.", style = MaterialTheme.typography.bodySmall)
+        if (notLoaded.isEmpty()) Text("None", style = MaterialTheme.typography.bodySmall)
         EntityList(
             env, "mcp", SettingsCatalog.mcpServer, NewEntity("Add MCP server", "command", "Command (stdio) "),
         )
-        SectionLabel("Docker MCP")
+        GroupHeader("Docker MCP")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ env.scope.launch { note = runCatching { env.session.withApi { a, id -> a.mcpDockerEnable(id) } }.fold({ "Docker MCP enabled." }, { it.message }); load() } }) { Text("Enable") }
             OutlinedButton({ env.scope.launch { note = runCatching { env.session.withApi { a, id -> a.mcpDockerDisable(id) } }.fold({ "Docker MCP disabled." }, { it.message }); load() } }) { Text("Disable") }
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        SectionLabel("Skills on and off")
+        GroupHeader("Skills on and off")
         val disabled = (env.controller.value("options.disabled_skills") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
         (skills.map { it.name } + disabled).distinct().forEach { n ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -99,7 +99,7 @@ fun McpSkillsPage(env: SettingsEnv) {
 
 @Composable
 private fun McpRow(info: MCPClientInfo, env: SettingsEnv) {
-    Card(Modifier.fillMaxWidth().clickable { env.navigate("entity/${SettingsCatalog.mcpServer.id}/${info.name}") }) {
+    Card(colors = settingsCardColors(), shape = SettingsCardShape, modifier = Modifier.fillMaxWidth().clickable { env.navigate("entity/${SettingsCatalog.mcpServer.id}/${info.name}") }) {
         Column(Modifier.padding(12.dp)) {
             Text(info.name, style = MaterialTheme.typography.titleSmall)
             Text(
@@ -154,7 +154,7 @@ fun McpServerPage(name: String, env: SettingsEnv, back: () -> Unit) {
     authUrl?.let { u ->
         AlertDialog(
             onDismissRequest = { authUrl = null }, title = { Text("Sign in to $name") },
-            text = { Text("Open the page in a browser and approve. This closes when the server reports success.\n\n$u", style = MaterialTheme.typography.bodySmall) },
+            text = { Text(u, style = MaterialTheme.typography.bodySmall) },
             confirmButton = { TextButton({ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { Text("Open browser") } },
             dismissButton = { TextButton({ authUrl = null }) { Text("Close") } },
         )

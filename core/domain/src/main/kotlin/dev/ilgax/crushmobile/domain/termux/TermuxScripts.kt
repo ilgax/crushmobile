@@ -126,12 +126,39 @@ public object TermuxScripts {
         ASSET='$$asset'
         mkdir -p "$APP/bin"
         TMP="$(mktemp -d)"
-        trap 'cd /; rm -rf "$TMP"' EXIT
+        # download.part / download.total sit at fixed paths so `downloadProgress` can poll them.
+        # download.part survives a failed run so the next run resumes it (download.asset names
+        # the release it belongs to); it is only dropped once moved in, or when it is unusable.
+        trap 'cd /; rm -rf "$TMP"; rm -f "$APP/download.total"' EXIT
+        rm -f "$APP/download.total"
+        if [ "$(cat "$APP/download.asset" 2>/dev/null)" != "$ASSET" ]; then rm -f "$APP/download.part"; fi
+        printf '%s' "$ASSET" > "$APP/download.asset"
+        # Runs curl up to 5 times with a growing pause (RETRY_PAUSE seconds, x attempt); -C - continues a partial file.
+        fetch() {
+          n=1
+          while :; do
+            if curl -fsSL --connect-timeout 20 -C - -o "$1" "$2"; then return 0; fi
+            [ $n -ge 5 ] && { echo "Download failed after $n attempts: $2" >&2; return 1; }
+            echo "Network error, retrying ($n/5)"
+            sleep $((n * ${RETRY_PAUSE:-3})); n=$((n + 1))
+          done
+        }
         cd "$TMP"
         echo "Downloading checksums.txt"
-        curl -fsSL -o checksums.txt "$BASE/checksums.txt"
+        fetch checksums.txt "$BASE/checksums.txt"
         echo "Downloading $ASSET"
-        curl -fsSL -o "$ASSET" "$BASE/$ASSET"
+        TOTAL="$(curl -fsSIL --connect-timeout 20 "$BASE/$ASSET" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }' || true)"
+        printf '%s' "$TOTAL" > "$APP/download.total"
+        HAVE=0
+        if [ -f "$APP/download.part" ]; then HAVE="$(wc -c < "$APP/download.part" | tr -d ' ')"; fi
+        if [ -n "$TOTAL" ] && [ "$HAVE" -gt "$TOTAL" ]; then rm -f "$APP/download.part"; HAVE=0; fi
+        if [ "$HAVE" -gt 0 ]; then echo "Resuming at $HAVE bytes"; fi
+        if [ -z "$TOTAL" ] || [ "$HAVE" -lt "$TOTAL" ]; then
+          fetch "$APP/download.part" "$BASE/$ASSET"
+        fi
+        mv -f "$APP/download.part" "$ASSET"
+        rm -f "$APP/download.asset"
+        rm -f "$APP/download.total"
         WANT="$(awk -v a="$ASSET" '$2 == a { print $1 }' checksums.txt)"
         if [ -z "$WANT" ] || [ "$(printf '%s\n' "$WANT" | wc -l)" -ne 1 ]; then
           echo "No checksum for $ASSET in checksums.txt" >&2
@@ -151,6 +178,21 @@ public object TermuxScripts {
         "$APP/bin/crush" --version
         echo "crush ok"
     """.trimIndent()
+
+    /** Prints `total=<bytes or empty>` and `got=<bytes so far>` of the running [installCrush] download. */
+    public val downloadProgress: String = $$"""
+        APP="$HOME/.crush-mobile"
+        echo "total=$(cat "$APP/download.total" 2>/dev/null || true)"
+        if [ -f "$APP/download.part" ]; then echo "got=$(wc -c < "$APP/download.part" | tr -d ' \r\n')"; else echo "got=0"; fi
+    """.trimIndent()
+
+    /** The download fraction (0..1) from [downloadProgress] output; null when the total size is unknown. */
+    public fun parseDownloadProgress(stdout: String): Float? {
+        val kv = stdout.lineSequence().mapNotNull { l -> l.trim().split('=', limit = 2).takeIf { it.size == 2 } }.associate { it[0] to it[1].trim() }
+        val total = kv["total"]?.toLongOrNull()?.takeIf { it > 0 } ?: return null
+        val got = kv["got"]?.toLongOrNull() ?: 0L
+        return (got.toDouble() / total).toFloat().coerceIn(0f, 1f)
+    }
 
     /**
      * Starts the app's sshd and `crush server`. sshd is restarted (only the one recorded in

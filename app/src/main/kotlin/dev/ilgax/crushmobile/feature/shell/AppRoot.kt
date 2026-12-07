@@ -25,7 +25,8 @@ import dev.ilgax.crushmobile.ui.theme.CrushTheme
 fun AppRoot(vm: AppViewModel = hiltViewModel()) {
     val palette by vm.palette.collectAsStateWithLifecycle()
     val screen by vm.screen.collectAsStateWithLifecycle()
-    CrushTheme(palette) {
+    val amoled by vm.amoled.collectAsStateWithLifecycle()
+    CrushTheme(palette, amoled) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize()) {
                 when (val s = screen) {
@@ -42,7 +43,7 @@ fun AppRoot(vm: AppViewModel = hiltViewModel()) {
                         BackHandler(onBack = vm::back)
                         when (val t = vm.crushSettings.collectAsStateWithLifecycle().value) {
                             null -> vm.back()
-                            is CrushSettingsUi.Ready -> CrushSettingsHost(t.session, t.scope, t.title, t.caption, onBack = vm::back)
+                            is CrushSettingsUi.Ready -> CrushSettingsHost(t.session, t.scope, t.title, onBack = vm::back)
                             is CrushSettingsUi.Loading -> SettingsStatus(t.title, vm::back) { androidx.compose.material3.CircularProgressIndicator() }
                             is CrushSettingsUi.Failed -> SettingsStatus(t.title, vm::back) {
                                 androidx.compose.material3.Text(t.message, color = androidx.compose.material3.MaterialTheme.colorScheme.error)

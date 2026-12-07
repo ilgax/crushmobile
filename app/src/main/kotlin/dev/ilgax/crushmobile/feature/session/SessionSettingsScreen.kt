@@ -10,6 +10,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Box
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.GroupDivider
+import dev.ilgax.crushmobile.ui.components.SettingsRow
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -41,7 +55,7 @@ import dev.ilgax.crushmobile.feature.crushsettings.ModelPickerDialog
 import dev.ilgax.crushmobile.feature.crushsettings.rememberChoices
 import dev.ilgax.crushmobile.feature.shell.AppViewModel
 import dev.ilgax.crushmobile.feature.shell.ConfirmDeleteSessionDialog
-import dev.ilgax.crushmobile.ui.components.SectionLabel
+import dev.ilgax.crushmobile.ui.components.SettingsGroup
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -60,8 +74,8 @@ fun SessionSettingsScreen(ws: WorkspaceSession, sessionId: String, vm: AppViewMo
     val sessions by ws.sessions.collectAsStateWithLifecycle()
     val config by ws.config.collectAsStateWithLifecycle()
     val session = sessions.firstOrNull { it.id == sessionId }
-    val server = vm.selectedProfile.collectAsStateWithLifecycle().value?.name.orEmpty()
     val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
     var title by remember(session?.title) { mutableStateOf(session?.title.orEmpty()) }
     var note by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -101,57 +115,72 @@ fun SessionSettingsScreen(ws: WorkspaceSession, sessionId: String, vm: AppViewMo
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
-
-            SectionLabel("Name")
-            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("New session") })
-            if (title != session?.title.orEmpty()) {
-                Button({ run("Renamed.") { ws.withApi { a, id -> a.renameSession(id, sessionId, title.trim()) } } }, enabled = title.isNotBlank()) { Text("Rename") }
+            AnimatedVisibility(message != null) {
+                Text(message.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 4.dp))
             }
 
-            SectionLabel("Model for this session")
-            Text(
-                if (curModel.isBlank()) "The workspace default" else (cur?.let { "${it.name} · ${it.providerName}" } ?: "$curModel · $curProvider"),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text("Applies from the next turn; the workspace default is untouched.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button({ picking = true }) { Text("Change model") }
+            SettingsGroup("Name") {
+                OutlinedTextField(
+                    title, { title = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true, placeholder = { Text("New session") },
+                )
+                AnimatedVisibility(title != session?.title.orEmpty()) {
+                    GradientButton(
+                        "Rename", { haptics.tap(); run("Renamed.") { ws.withApi { a, id -> a.renameSession(id, sessionId, title.trim()) } } },
+                        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), enabled = title.isNotBlank(),
+                    )
+                }
+            }
+
+            SettingsGroup("Model for this session") {
+                SettingsRow(
+                    if (curModel.isBlank()) "The workspace default" else (cur?.name ?: curModel),
+                    subtitle = if (curModel.isBlank()) null else (cur?.providerName ?: curProvider), icon = Icons.Filled.Settings,
+                    monoSubtitle = true, onClick = { picking = true },
+                    trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                )
                 if (cur != null && cur.efforts.isNotEmpty()) {
+                    GroupDivider()
                     val shown = modelCfg.text("reasoning_effort").ifBlank { cur.defaultEffort }
-                    OutlinedButton({ effortMenu = true }) { Text("Reasoning: " + (cur.efforts.firstOrNull { it.first == shown }?.second ?: shown.ifBlank { "default" })) }
-                    DropdownMenu(effortMenu, { effortMenu = false }) {
-                        cur.efforts.forEach { (v, d) ->
-                            DropdownMenuItem({ Text(d) }, { effortMenu = false; pin(SelectedModel(model = cur.id, provider = cur.provider, reasoningEffort = v)) })
+                    Box {
+                        SettingsRow(
+                            "Reasoning", icon = Icons.Filled.Info, onClick = { effortMenu = true },
+                            trailing = { Text(cur.efforts.firstOrNull { it.first == shown }?.second ?: shown.ifBlank { "default" }, style = MonoLabel, color = MaterialTheme.colorScheme.primary) },
+                        )
+                        DropdownMenu(effortMenu, { effortMenu = false }) {
+                            cur.efforts.forEach { (v, d) ->
+                                DropdownMenuItem({ Text(d) }, { effortMenu = false; pin(SelectedModel(model = cur.id, provider = cur.provider, reasoningEffort = v)) })
+                            }
                         }
                     }
                 }
             }
 
-            SectionLabel("Context")
-            OutlinedButton(
-                { run("Summarized.") { ws.withApi { a, id -> a.summarizeSession(id, sessionId) } } },
-                Modifier.fillMaxWidth(), enabled = session?.isBusy != true,
-            ) { Text("Summarize this session") }
-            Text("Compacts the conversation so far into a summary to free context.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsGroup("Context") {
+                SettingsRow(
+                    "Summarize this session", icon = Icons.Filled.Refresh, enabled = session?.isBusy != true,
+                    onClick = { haptics.tap(); run("Summarized.") { ws.withApi { a, id -> a.summarizeSession(id, sessionId) } } },
+                )
+            }
 
-            SectionLabel("Note for the next prompt")
-            OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Something Crush should know") })
-            OutlinedButton(
-                { run("Note added.") { ws.withApi { a, id -> a.addSessionNote(id, sessionId, note.trim()) }; note = "" } },
-                enabled = note.isNotBlank(),
-            ) { Text("Add note") }
-            Text("Read with the next prompt. It starts no run and is not a chat message.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsGroup("Note for the next prompt") {
+                OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth().padding(12.dp), minLines = 2, placeholder = { Text("Something Crush should know") })
+                GroupDivider(16.dp)
+                SettingsRow(
+                    "Add note", icon = Icons.Filled.Add, enabled = note.isNotBlank(),
+                    onClick = { haptics.tap(); run("Note added.") { ws.withApi { a, id -> a.addSessionNote(id, sessionId, note.trim()) }; note = "" } },
+                )
+            }
 
-            SectionLabel("Permissions")
-            OutlinedButton({ confirmApprove = true }, Modifier.fillMaxWidth()) { Text("Auto-approve permissions for this session") }
-            Text("Crush stops asking before tools run in this session.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsGroup("Permissions") {
+                SettingsRow("Auto-approve permissions for this session", icon = Icons.Filled.Lock, onClick = { confirmApprove = true })
+            }
 
-            SectionLabel("Delete")
-            OutlinedButton(
-                { confirmDelete = true }, Modifier.fillMaxWidth(),
-                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text("Delete session") }
+            SettingsGroup("Delete") {
+                SettingsRow(
+                    "Delete session", icon = Icons.Filled.Delete, onClick = { confirmDelete = true },
+                    titleColor = MaterialTheme.colorScheme.error, iconTint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 
@@ -161,9 +190,9 @@ fun SessionSettingsScreen(ws: WorkspaceSession, sessionId: String, vm: AppViewMo
     }
     if (confirmApprove) AlertDialog(
         onDismissRequest = { confirmApprove = false }, title = { Text("Auto-approve this session?") },
-        text = { Text("Tools in this session run without asking you first. The app has no way to turn it off again for this session.") },
+        text = { Text("Can't be turned off.") },
         confirmButton = { TextButton({ confirmApprove = false; run("Auto-approve is on for this session.") { ws.withApi { a, id -> a.autoApproveSession(id, sessionId) } } }) { Text("Auto-approve") } },
         dismissButton = { TextButton({ confirmApprove = false }) { Text("Cancel") } },
     )
-    if (confirmDelete) ConfirmDeleteSessionDialog(title, server, onConfirm = { confirmDelete = false; vm.deleteSession(sessionId); onBack() }, onDismiss = { confirmDelete = false })
+    if (confirmDelete) ConfirmDeleteSessionDialog(title, onConfirm = { haptics.confirm(); confirmDelete = false; vm.deleteSession(sessionId); onBack() }, onDismiss = { confirmDelete = false })
 }

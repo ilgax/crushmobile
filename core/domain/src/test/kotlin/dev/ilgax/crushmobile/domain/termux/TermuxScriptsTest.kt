@@ -59,6 +59,96 @@ class TermuxScriptsTest {
         val bin = home.resolve(".crush-mobile/bin/crush")
         assertTrue(Files.isExecutable(bin))
         assertEquals("crush version 0.105.0", sh("'$bin' --version", home).stdout.trim())
+        assertNoDownloadLeftovers(home)
+    }
+
+    private fun assertNoDownloadLeftovers(home: Path) {
+        assertFalse(Files.exists(home.resolve(".crush-mobile/download.part")))
+        assertFalse(Files.exists(home.resolve(".crush-mobile/download.total")))
+        assertFalse(Files.exists(home.resolve(".crush-mobile/download.asset")))
+    }
+
+    private fun partial(home: Path, bytes: ByteArray, asset: String = TermuxScripts.CRUSH_ASSET) {
+        val app = Files.createDirectories(home.resolve(".crush-mobile"))
+        Files.write(app.resolve("download.part"), bytes)
+        Files.writeString(app.resolve("download.asset"), asset)
+    }
+
+    @Test
+    fun `installCrush resumes a partial download`() {
+        haveTools()
+        val home = Files.createDirectories(tmp.resolve("home"))
+        val rel = fakeRelease()
+        val full = Files.readAllBytes(rel.resolve(TermuxScripts.CRUSH_ASSET))
+        partial(home, full.copyOf(full.size / 2))
+        val r = sh(TermuxScripts.installCrush(base = "file://$rel"), home)
+        assertEquals(0, r.exit, r.stderr)
+        assertTrue(r.stdout.contains("Resuming at ${full.size / 2} bytes"), r.stdout)
+        assertTrue(r.stdout.contains("Checksum verified"))
+        assertNoDownloadLeftovers(home)
+    }
+
+    @Test
+    fun `installCrush drops a partial download of another release`() {
+        haveTools()
+        val home = Files.createDirectories(tmp.resolve("home"))
+        val rel = fakeRelease()
+        partial(home, ByteArray(40) { 7 }, asset = "crush_0.104.0_Android_arm64.tar.gz")
+        val r = sh(TermuxScripts.installCrush(base = "file://$rel"), home)
+        assertEquals(0, r.exit, r.stderr)
+        assertFalse(r.stdout.contains("Resuming"))
+        assertNoDownloadLeftovers(home)
+    }
+
+    @Test
+    fun `installCrush keeps the partial file when the download keeps failing`() {
+        haveTools()
+        val home = Files.createDirectories(tmp.resolve("home"))
+        val rel = fakeRelease()
+        Files.delete(rel.resolve(TermuxScripts.CRUSH_ASSET))
+        partial(home, ByteArray(40) { 7 })
+        val r = sh(TermuxScripts.installCrush(base = "file://$rel"), home, mapOf("RETRY_PAUSE" to "0"))
+        assertTrue(r.exit != 0)
+        assertTrue(r.stdout.contains("retrying (4/5)"), r.stdout)
+        assertTrue(r.stderr.contains("Download failed after 5 attempts"), r.stderr)
+        assertEquals(40L, Files.size(home.resolve(".crush-mobile/download.part")))
+        assertFalse(Files.exists(home.resolve(".crush-mobile/download.total")))
+    }
+
+    @Test
+    fun `a corrupt resumed download fails the checksum once, then installs fresh`() {
+        haveTools()
+        val home = Files.createDirectories(tmp.resolve("home"))
+        val rel = fakeRelease()
+        val full = Files.readAllBytes(rel.resolve(TermuxScripts.CRUSH_ASSET))
+        partial(home, ByteArray(full.size / 2) { 7 })
+        val first = sh(TermuxScripts.installCrush(base = "file://$rel"), home)
+        assertEquals(3, first.exit)
+        assertNoDownloadLeftovers(home)
+        val second = sh(TermuxScripts.installCrush(base = "file://$rel"), home)
+        assertEquals(0, second.exit, second.stderr)
+        assertNoDownloadLeftovers(home)
+    }
+
+    @Test
+    fun `downloadProgress reports the total and the partial file size`() {
+        val home = Files.createDirectories(tmp.resolve("home"))
+        val app = Files.createDirectories(home.resolve(".crush-mobile"))
+        assertEquals("total=\ngot=0", sh(TermuxScripts.downloadProgress, home).stdout.trim())
+        Files.writeString(app.resolve("download.total"), "1000")
+        Files.write(app.resolve("download.part"), ByteArray(250))
+        val out = sh(TermuxScripts.downloadProgress, home).stdout
+        assertEquals("total=1000\ngot=250", out.trim())
+        assertEquals(0.25f, TermuxScripts.parseDownloadProgress(out))
+    }
+
+    @Test
+    fun `parseDownloadProgress is null without a total and clamps to one`() {
+        assertEquals(null, TermuxScripts.parseDownloadProgress("total=\ngot=10\n"))
+        assertEquals(null, TermuxScripts.parseDownloadProgress("total=0\ngot=10\n"))
+        assertEquals(null, TermuxScripts.parseDownloadProgress("garbage"))
+        assertEquals(0f, TermuxScripts.parseDownloadProgress("total=10\ngot=0\n"))
+        assertEquals(1f, TermuxScripts.parseDownloadProgress("total=10\ngot=99\n"))
     }
 
     @Test
@@ -70,6 +160,7 @@ class TermuxScriptsTest {
         assertEquals(3, r.exit)
         assertTrue(r.stderr.contains("Checksum mismatch"))
         assertFalse(Files.exists(home.resolve(".crush-mobile/bin/crush")))
+        assertNoDownloadLeftovers(home)
     }
 
     @Test

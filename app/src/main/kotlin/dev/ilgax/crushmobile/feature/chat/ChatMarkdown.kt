@@ -6,10 +6,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownHighlightedCodeBlock
@@ -64,13 +67,13 @@ fun ChatMarkdown(text: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         components = markdownComponents(
             codeBlock = {
-                Box { 
+                Box(Modifier.clip(RoundedCornerShape(12.dp))) {
                     MarkdownHighlightedCodeBlock(it.content, it.node, highlightsBuilder = highlightsBuilder, showHeader = false)
                     CopyButton(codeOf(it.content, it.node.startOffset, it.node.endOffset), Modifier.align(Alignment.TopEnd))
                 }
             },
             codeFence = {
-                Box {
+                Box(Modifier.clip(RoundedCornerShape(12.dp))) {
                     MarkdownHighlightedCodeFence(it.content, it.node, highlightsBuilder = highlightsBuilder, showHeader = false)
                     CopyButton(codeOf(it.content, it.node.startOffset, it.node.endOffset), Modifier.align(Alignment.TopEnd))
                 }

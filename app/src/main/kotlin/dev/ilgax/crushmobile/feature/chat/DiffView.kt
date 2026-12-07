@@ -36,7 +36,7 @@ fun DiffView(diff: Diff, modifier: Modifier = Modifier, maxHeight: androidx.comp
     val lang = remember(fileName) { Highlighting.languageOf(fileName) }
     val dark = c.dark
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.codeBg).heightIn(max = maxHeight)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.codeBg).heightIn(max = maxHeight)
             .verticalScroll(rememberScrollState()).horizontalScroll(h),
     ) {
         diff.lines.forEachIndexed { idx, l ->

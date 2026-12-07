@@ -1,6 +1,5 @@
 package dev.ilgax.crushmobile.feature.chat
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +45,11 @@ import dev.ilgax.crushmobile.domain.chat.ModeRules
 import dev.ilgax.crushmobile.domain.chat.ModeState
 import dev.ilgax.crushmobile.domain.chat.PermissionMode
 import dev.ilgax.crushmobile.domain.workspace.ModeAction
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
 import dev.ilgax.crushmobile.ui.theme.crush
+import androidx.compose.ui.unit.sp
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
 
 private fun ink(bg: Color) = if (bg.luminance() > 0.5f) Color(0xFF111114) else Color.White
 
@@ -67,13 +70,13 @@ internal fun ModeChip(modes: ModeState, onPick: (ModeAction) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Surface(
-            { open = true }, shape = RoundedCornerShape(8.dp), color = bg,
-            border = if (badge == null) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+            { open = true }, shape = RoundedCornerShape(50),
+            color = if (badge == null) MaterialTheme.colorScheme.surfaceContainerHigh else bg,
             modifier = Modifier.heightIn(min = 32.dp),
         ) {
             Text(
-                badge?.label ?: "Code", Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                badge?.label ?: "Code", Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                style = MonoLabel.copy(letterSpacing = 0.4.sp), fontWeight = FontWeight.Bold,
                 color = if (badge == null) MaterialTheme.colorScheme.onSurfaceVariant else ink(bg),
             )
         }
@@ -112,11 +115,12 @@ internal fun ModeChip(modes: ModeState, onPick: (ModeAction) -> Unit) {
  */
 @Composable
 internal fun PlanHandoffCard(onStart: () -> Unit, onYolo: () -> Unit, onRevise: (String) -> Unit, onDismiss: () -> Unit) {
+    val haptics = rememberHaptics()
     var revising by rememberSaveable { mutableStateOf(false) }
     var feedback by rememberSaveable { mutableStateOf("") }
     Surface(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +139,7 @@ internal fun PlanHandoffCard(onStart: () -> Unit, onYolo: () -> Unit, onRevise: 
             } else {
                 val pad = PaddingValues(horizontal = 8.dp)
                 Row(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onStart, Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = pad) { Text("Start coding", maxLines = 1) }
+                    GradientButton("Start coding", { haptics.confirm(); onStart() }, Modifier.weight(1f))
                     FilledTonalButton(
                         onYolo, Modifier.weight(1f).heightIn(min = 48.dp), contentPadding = pad,
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.crush.yolo, contentColor = ink(MaterialTheme.crush.yolo)),

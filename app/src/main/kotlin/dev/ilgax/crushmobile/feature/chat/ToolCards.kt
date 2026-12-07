@@ -53,7 +53,10 @@ import androidx.compose.ui.unit.sp
 import dev.ilgax.crushmobile.domain.chat.DiffEngine
 import dev.ilgax.crushmobile.domain.chat.ToolItem
 import dev.ilgax.crushmobile.domain.chat.ToolStatus
+import androidx.compose.ui.text.font.FontWeight
+import dev.ilgax.crushmobile.ui.components.pulse
 import dev.ilgax.crushmobile.ui.theme.CodeStyle
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
 import dev.ilgax.crushmobile.ui.theme.crush
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
@@ -161,7 +164,7 @@ fun ToolCard(tool: ToolItem) {
     val root = LocalWorkspaceRoot.current
     val sub = remember(tool.callId, tool.status, tool.meta) { subtitle(tool, root) }
     Surface(
-        shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().animateContentSize(),
     ) {
         Column {
@@ -169,7 +172,7 @@ fun ToolCard(tool: ToolItem) {
                 StatusIcon(tool.status)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(toolTitle(tool.name), style = MaterialTheme.typography.labelLarge)
+                    Text(toolTitle(tool.name), style = MonoLabel.copy(fontSize = 13.sp, letterSpacing = 0.2.sp, fontWeight = FontWeight.SemiBold))
                     if (tool.summary.isNotEmpty()) {
                         Text(
                             tool.summary, style = CodeStyle.copy(fontSize = 12.sp), color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -311,7 +314,7 @@ private fun QuestionResult(tool: ToolItem) {
     }
     val out = tool.output?.trim().orEmpty()
     if (out.isNotBlank()) {
-        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.crush.codeBg) {
+        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.crush.codeBg) {
             Text(out, Modifier.fillMaxWidth().padding(10.dp), style = MaterialTheme.typography.bodyMedium)
         }
     } else if (tool.status == ToolStatus.Running || tool.status == ToolStatus.Streaming || tool.status == ToolStatus.AwaitingPermission) {
@@ -354,7 +357,7 @@ private fun GrepResult(out: String) {
     val shownGroups = if (all) groups.files else groups.files.take(8)
     Text(groups.header, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     shownGroups.forEach { (file, rows) ->
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.crush.codeBg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.crush.codeBg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(file, style = CodeStyle.copy(fontSize = 12.sp), color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             rows.take(if (all) rows.size else 6).forEach { r ->
                 Row {
@@ -401,7 +404,7 @@ private fun PathList(out: String, root: String?, count: Long?) {
     if (paths.isEmpty()) { if (out.isNotBlank()) CodeBox(out, 160.dp); return }
     var all by rememberSaveable(out.length) { mutableStateOf(false) }
     Text("${count ?: paths.size} files", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.crush.codeBg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.crush.codeBg).padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         (if (all) paths else paths.take(20)).forEach { Text(dev.ilgax.crushmobile.domain.chat.SessionFiles.pretty(it, root), style = CodeStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
     if (!all && paths.size > 20) TextButton({ all = true }, Modifier.heightIn(min = 48.dp)) { Text("Show all ${paths.size}") }
@@ -420,7 +423,7 @@ internal fun LineCode(code: String, fileName: String?, start: Int?, maxHeight: D
     val gutter = remember(code, start) {
         if (start == null) null else (0 until code.lines().size).joinToString("\n") { (start + it).toString() }
     }
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.crush.codeBg)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.crush.codeBg)) {
         Row(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 44.dp)) {
             if (gutter != null) {
                 Text(gutter, style = CodeStyle, color = MaterialTheme.colorScheme.outline, textAlign = androidx.compose.ui.text.style.TextAlign.End)
@@ -434,7 +437,7 @@ internal fun LineCode(code: String, fileName: String?, start: Int?, maxHeight: D
 
 @Composable
 internal fun CodeBox(text: String, maxHeight: Dp) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.crush.codeBg)) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.crush.codeBg)) {
         Box(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 44.dp)) {
             Text(text, style = CodeStyle, softWrap = false)
         }
@@ -446,7 +449,7 @@ internal fun CodeBox(text: String, maxHeight: Dp) {
 private fun ToolImageView(data: String, name: String) {
     val bmp = remember(data.length) { decodeImage(data, 1280) } ?: return
     var big by remember { mutableStateOf(false) }
-    Image(bmp, name, Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(10.dp)).clickable { big = true }, contentScale = ContentScale.Fit)
+    Image(bmp, name, Modifier.fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable { big = true }, contentScale = ContentScale.Fit)
     if (big) ImageDialog(data, name) { big = false }
 }
 
@@ -458,7 +461,7 @@ private fun AgentCard(tool: ToolItem) {
     val open = LocalOpenSubAgent.current
     val running = tool.status == ToolStatus.Running || tool.status == ToolStatus.Streaming || tool.dispatchRunning
     var all by rememberSaveable(tool.callId) { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize()) {
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize()) {
         Column {
             Row(
                 Modifier.fillMaxWidth().let { m -> if (tool.childSessionId != null) m.clickable { open(tool.childSessionId!!) } else m }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -498,7 +501,7 @@ private fun AgentCard(tool: ToolItem) {
 internal fun StatusIcon(s: ToolStatus) {
     val c = MaterialTheme.crush
     when (s) {
-        ToolStatus.Streaming, ToolStatus.Running -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.busy)
+        ToolStatus.Streaming, ToolStatus.Running -> Box(Modifier.size(16.dp).padding(4.dp).pulse(true).background(c.busy, androidx.compose.foundation.shape.CircleShape))
         ToolStatus.AwaitingPermission -> Icon(Icons.Filled.Lock, "Waiting for permission", Modifier.size(16.dp), tint = c.warning)
         ToolStatus.Done -> Icon(Icons.Filled.Check, "Done", Modifier.size(16.dp), tint = c.success)
         ToolStatus.Failed -> Icon(Icons.Filled.Close, "Failed", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)

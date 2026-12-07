@@ -1,6 +1,12 @@
 package dev.ilgax.crushmobile.feature.crushsettings
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import dev.ilgax.crushmobile.ui.components.StatusChip
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -75,10 +81,11 @@ private val prettyJson = Json { prettyPrint = true }
  * schema type and [Setting.control] call for, and Reset (removes the key at the chosen scope).
  */
 @Composable
-fun SettingRow(setting: Setting, actions: RowActions, modifier: Modifier = Modifier, label: String = setting.label) {
+fun SettingRow(setting: Setting, actions: RowActions, modifier: Modifier = Modifier, label: String = setting.label, card: Boolean = true) {
     val f = setting.schema
     val current = actions.value
-    Column(modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val shell = if (card) Modifier.clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer) else Modifier
+    Column(modifier.fillMaxWidth().then(shell).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         when {
             setting.control == Control.Managed -> ReadOnlyValue(label, current, f.description)
             setting.control == Control.Theme -> ThemeRow(label, f.description, current, f.default, actions)
@@ -103,9 +110,9 @@ private fun Caption(text: String) {
 @Composable
 private fun OriginBadge(origin: ConfigScope?) {
     if (origin == null) return
-    Text(
-        origin.badge, Modifier.padding(horizontal = 4.dp),
-        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+    StatusChip(
+        origin.badge, if (origin == ConfigScope.Global) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+        Modifier.padding(horizontal = 4.dp),
     )
 }
 
@@ -126,23 +133,24 @@ private fun ReadOnlyValue(label: String, v: JsonElement?, help: String) {
         if (v == null) "Not set" else "Set (hidden)",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Caption("$help Written by sign-in; not edited by hand.")
+    Caption(help)
 }
 
 @Composable
 private fun BooleanRow(label: String, help: String, inverted: Boolean, v: JsonElement?, default: String?, actions: RowActions) {
     val raw = (v as? JsonPrimitive)?.booleanOrNull ?: default?.toBooleanStrictOrNull() ?: false
     val shown = if (inverted) !raw else raw
+    val haptics = rememberHaptics()
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.titleSmall)
+                Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
                 OriginBadge(actions.origin)
             }
             Caption(help)
         }
         actions.reset?.let { r -> if (actions.own != null) IconButton(r) { Icon(Icons.Filled.Refresh, "Reset $label to its default") } }
-        Switch(shown, { on -> actions.write(JsonPrimitive(if (inverted) !on else on)) })
+        Switch(shown, { on -> haptics.tap(); actions.write(JsonPrimitive(if (inverted) !on else on)) })
     }
 }
 
@@ -153,7 +161,7 @@ private fun ChoiceRow(label: String, help: String, choices: List<String>, v: Jso
     val dflt = default?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }?.let { (it as? JsonPrimitive)?.contentOrNull }
     Header(label, help, actions)
     Row {
-        OutlinedButton({ open = true }) { Text((cur ?: dflt?.let { "$it (default)" } ?: "Not set")) }
+        OutlinedButton({ open = true }, shape = RoundedCornerShape(14.dp)) { Text((cur ?: dflt?.let { "$it (default)" } ?: "Not set")) }
         DropdownMenu(open, { open = false }) {
             choices.forEach { c ->
                 DropdownMenuItem({ Text(if (c == dflt) "$c (default)" else c) }, { open = false; actions.write(JsonPrimitive(c)) })
@@ -174,7 +182,7 @@ private fun TextValueRow(
     val dflt = default?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }?.let { (it as? JsonPrimitive)?.contentOrNull }
     Header(label, help, actions)
     OutlinedTextField(
-        text, { text = it; localError = null }, Modifier.fillMaxWidth(),
+        text, { text = it; localError = null }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
         singleLine = !multiline, minLines = if (multiline) 3 else 1,
         placeholder = { Text(dflt?.let { "Default: $it" } ?: if (secret && v != null) "Set" else "Not set") },
         isError = localError != null, supportingText = localError?.let { { Text(it) } },
@@ -287,3 +295,9 @@ private fun ThemeRow(label: String, help: String, v: JsonElement?, default: Stri
     }
     if (v != null && cur !in dev.ilgax.crushmobile.theme.CrushThemes.names) Caption("Custom theme: $cur")
 }
+
+/** Card colours and shape shared by the settings lists: the same rounded surfaceContainer as [dev.ilgax.crushmobile.ui.components.SettingsGroup]. */
+@Composable
+internal fun settingsCardColors() = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+
+internal val SettingsCardShape: Shape = RoundedCornerShape(20.dp)

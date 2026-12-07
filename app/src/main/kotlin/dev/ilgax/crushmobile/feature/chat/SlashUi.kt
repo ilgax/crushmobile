@@ -46,8 +46,8 @@ internal class SlashHost(
 @Composable
 internal fun SlashList(items: List<SlashCommand>?, grouped: Boolean, onPick: (SlashCommand) -> Unit) {
     Surface(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(max = 280.dp), shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).heightIn(max = 280.dp), shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         when {
             items == null -> Text("Loading commands…", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -21,10 +21,6 @@ fun PermissionsPage(env: SettingsEnv) {
     var mode by remember { mutableStateOf(ws?.permissionMode ?: "normal") }
     var modeError by remember { mutableStateOf<String?>(null) }
     Text("Permission mode now", style = MaterialTheme.typography.titleSmall)
-    Text(
-        "Applies to this running workspace immediately. normal asks before non-safe commands, yolo approves ordinary requests and blocks dangerous commands, sysadmin never asks and blocks nothing.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("normal", "yolo", "sysadmin").forEach { m ->
             FilterChip(mode == m, {

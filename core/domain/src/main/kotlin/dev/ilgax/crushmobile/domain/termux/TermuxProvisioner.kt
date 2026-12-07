@@ -5,6 +5,9 @@ import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
 import dev.ilgax.crushmobile.transport.KnownHostsStore
 import dev.ilgax.crushmobile.transport.StoredHostKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +49,8 @@ public data class OnboardingState(
     val steps: Map<OnboardingStep, StepStatus> = OnboardingStep.entries.associateWith { StepStatus.Pending },
     val running: Boolean = false,
     val profile: ConnectionProfile? = null,
+    /** Fraction (0..1) of the Crush archive downloaded while that step runs; null when unknown. */
+    val crushDownload: Float? = null,
 ) {
     val failed: Boolean get() = steps.values.any { it is StepStatus.Failed }
     val done: Boolean get() = profile != null
@@ -104,7 +109,13 @@ public class TermuxProvisioner(
                 skip(OnboardingStep.Crush, "Crush ${TermuxScripts.CRUSH_VERSION} is already installed")
             } else {
                 step(OnboardingStep.Crush) {
-                    val r = runner.run(TermuxScripts.installCrush(), installTimeoutMs)
+                    val r = coroutineScope {
+                        val poller = launch { pollDownload() }
+                        try { runner.run(TermuxScripts.installCrush(), installTimeoutMs) } finally {
+                            poller.cancel()
+                            _state.update { it.copy(crushDownload = null) }
+                        }
+                    }
                     if (r.exitCode == 3) fail("Checksum verification failed. The download was NOT installed", r)
                     if (r.exitCode != 0) fail("Installing Crush failed (exit ${r.exitCode})", r)
                     Unit to "checksum verified"
@@ -126,6 +137,21 @@ public class TermuxProvisioner(
             return profile
         } finally {
             _state.update { it.copy(running = false) }
+        }
+    }
+
+    /** Publishes the Crush download fraction until cancelled; a failed poll is ignored. */
+    private suspend fun pollDownload() {
+        while (true) {
+            delay(POLL_MS)
+            val p = try {
+                TermuxScripts.parseDownloadProgress(runner.run(TermuxScripts.downloadProgress, 5_000).stdout)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            _state.update { it.copy(crushDownload = p) }
         }
     }
 
@@ -157,5 +183,9 @@ public class TermuxProvisioner(
             _state.update { it.copy(steps = it.steps + (step to StepStatus.Failed(e.message ?: e.javaClass.simpleName, e.stackTraceToString().lineSequence().take(8).joinToString("\n")))) }
             null
         }
+    }
+
+    private companion object {
+        const val POLL_MS = 800L
     }
 }

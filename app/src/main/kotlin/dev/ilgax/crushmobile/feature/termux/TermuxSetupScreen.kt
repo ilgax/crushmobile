@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,8 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,7 +59,12 @@ import dev.ilgax.crushmobile.session.TermuxStatus
 import dev.ilgax.crushmobile.transport.KnownHostsStore
 import dev.ilgax.crushmobile.ui.components.Banner
 import dev.ilgax.crushmobile.ui.components.BannerKind
-import dev.ilgax.crushmobile.ui.components.SectionLabel
+import dev.ilgax.crushmobile.ui.components.CodeBox
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.GroupDivider
+import dev.ilgax.crushmobile.ui.components.SettingsGroup
+import dev.ilgax.crushmobile.ui.components.StatusChip
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
 import dev.ilgax.crushmobile.ui.theme.CodeStyle
 import dev.ilgax.crushmobile.ui.theme.crush
 import kotlinx.coroutines.Job
@@ -108,6 +112,7 @@ fun TermuxSetupScreen(onBack: () -> Unit, onReady: (ConnectionProfile) -> Unit, 
     val status by vm.status.collectAsStateWithLifecycle()
     val onboarding by vm.onboarding.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    val haptics = rememberHaptics()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refresh() }
     // The user leaves for Termux to edit its properties: re-check on return.
     val owner = LocalLifecycleOwner.current
@@ -124,57 +129,48 @@ fun TermuxSetupScreen(onBack: () -> Unit, onReady: (ConnectionProfile) -> Unit, 
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "Crush runs inside Termux on this phone. The app installs OpenSSH and Crush ${TermuxScripts.CRUSH_VERSION} there, " +
-                    "starts them, and connects over a private SSH link on 127.0.0.1.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            SectionLabel("Before you start")
-            Check(status.installed, "Termux is installed" + (status.versionName?.let { " ($it)" } ?: ""), "Install Termux from F-Droid or GitHub first.")
+            SettingsGroup("Before you start") {
+                Check(status.installed, "Termux is installed" + (status.versionName?.let { " ($it)" } ?: ""), "Install Termux from F-Droid or GitHub first.")
+                GroupDivider(16.dp)
+                Check(status.permissionGranted, "This app may run Termux commands", "Grant the Termux permission.")
+                if (!status.permissionGranted) OutlinedButton({ permission.launch(TermuxRunCommand.PERMISSION) }, Modifier.padding(start = 16.dp, bottom = 12.dp)) { Text("Grant permission") }
+            }
             if (status.fromPlayStore) Banner("This Termux comes from Google Play, which is outdated and unsupported. Install the F-Droid or GitHub build.", kind = BannerKind.Warning)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("In Termux, allow other apps to run commands, then open the app once:", style = MaterialTheme.typography.bodyMedium)
-                Text(TermuxScripts.ALLOW_EXTERNAL_APPS_COMMAND, style = CodeStyle)
+                CodeBox(TermuxScripts.ALLOW_EXTERNAL_APPS_COMMAND)
                 OutlinedButton({ clipboard.setText(AnnotatedString(TermuxScripts.ALLOW_EXTERNAL_APPS_COMMAND)) }) { Text("Copy command") }
             }
-            Check(status.permissionGranted, "This app may run Termux commands", "Grant the Termux permission.")
-            if (!status.permissionGranted) OutlinedButton({ permission.launch(TermuxRunCommand.PERMISSION) }) { Text("Grant permission") }
 
-            SectionLabel("Setup")
-            OnboardingStep.entries.forEach { step ->
-                StepRow(step, onboarding.steps.getValue(step))
+            SettingsGroup("Setup") {
+                OnboardingStep.entries.forEachIndexed { i, step ->
+                    if (i > 0) GroupDivider(16.dp)
+                    StepRow(step, onboarding.steps.getValue(step), if (step == OnboardingStep.Crush) onboarding.crushDownload else null)
+                }
             }
-            if (onboarding.failed) Banner("Setup stopped. Fix the problem above and run it again; finished steps are skipped quickly.", kind = BannerKind.Error)
-            if (onboarding.done) Banner("Crush is running in Termux and connected.", kind = BannerKind.Info)
-            Button(
-                { vm.start(onReady) }, Modifier.fillMaxWidth(),
+            GradientButton(
+                if (onboarding.failed) "Try again" else if (onboarding.done) "Run again" else "Install and connect",
+                { haptics.confirm(); vm.start(onReady) }, Modifier.fillMaxWidth(),
                 enabled = status.installed && status.permissionGranted && !onboarding.running,
-            ) { Text(if (onboarding.failed) "Try again" else if (onboarding.done) "Run again" else "Install and connect") }
+            )
         }
     }
 }
 
 @Composable
 private fun Check(ok: Boolean, text: String, hint: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(if (ok) Icons.Filled.Check else Icons.Filled.Close, null, Modifier.size(18.dp), tint = if (ok) MaterialTheme.crush.success else MaterialTheme.colorScheme.error)
-        Spacer(Modifier.width(10.dp))
-        Text(if (ok) text else hint, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(12.dp))
+        Text(if (ok) text else hint, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
-private fun StepRow(step: OnboardingStep, status: StepStatus) {
+private fun StepRow(step: OnboardingStep, status: StepStatus, progress: Float? = null) {
     var showLog by remember { mutableStateOf(false) }
-    Column {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            when (status) {
-                StepStatus.Pending -> Spacer(Modifier.size(18.dp))
-                StepStatus.Running -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                is StepStatus.Done, is StepStatus.Skipped -> Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = MaterialTheme.crush.success)
-                is StepStatus.Failed -> Icon(Icons.Filled.Close, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-            }
-            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(step.title, style = MaterialTheme.typography.bodyMedium)
                 val detail = when (status) {
@@ -190,7 +186,17 @@ private fun StepRow(step: OnboardingStep, status: StepStatus) {
             if (status is StepStatus.Failed && status.log.isNotBlank()) {
                 androidx.compose.material3.TextButton({ showLog = !showLog }) { Text(if (showLog) "Hide log" else "Log") }
             }
+            Spacer(Modifier.width(8.dp))
+            when (status) {
+                StepStatus.Pending -> StatusChip("pending", MaterialTheme.colorScheme.outline)
+                StepStatus.Running -> StatusChip(progress?.let { "${(it * 100).toInt()}%" } ?: "running", MaterialTheme.crush.warning, pulsing = true)
+                is StepStatus.Done -> StatusChip("done", MaterialTheme.crush.success)
+                is StepStatus.Skipped -> StatusChip("done", MaterialTheme.crush.success)
+                is StepStatus.Failed -> StatusChip("failed", MaterialTheme.colorScheme.error)
+            }
         }
-        if (showLog && status is StepStatus.Failed) Text(status.log, Modifier.padding(start = 28.dp, top = 4.dp), style = CodeStyle)
+        AnimatedVisibility(showLog && status is StepStatus.Failed) {
+            if (status is StepStatus.Failed) CodeBox(status.log, Modifier.padding(top = 8.dp))
+        }
     }
 }

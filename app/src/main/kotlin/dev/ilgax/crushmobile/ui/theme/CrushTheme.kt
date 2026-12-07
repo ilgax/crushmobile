@@ -56,8 +56,11 @@ val MaterialTheme.crush: CrushExtras
 
 private fun onColor(c: Color) = if (c.luminance() > 0.5f) Color(0xFF111114) else Color(0xFFFFFFFF)
 
-/** Maps a Crush palette onto a Material 3 color scheme (D26). */
-fun CrushPalette.toColorScheme(): ColorScheme {
+/**
+ * Maps a Crush palette onto a Material 3 color scheme (D26). With [amoled] (dark palettes only) the
+ * background and plain surfaces are pure black; the surface containers stay lifted so cards remain visible.
+ */
+fun CrushPalette.toColorScheme(amoled: Boolean = false): ColorScheme {
     val bg = Color(bgBase)
     val primary = Color(primary)
     val secondary = Color(secondary)
@@ -67,6 +70,10 @@ fun CrushPalette.toColorScheme(): ColorScheme {
     val fg = Color(fgBase)
     fun tint(c: Color, amount: Float) = lerp(bg, c, amount)
     val surfaceLow = lerp(bg, Color(bgLeastVisible), 0.5f)
+    val black = amoled && dark
+    val base = if (black) Color.Black else bg
+    // A lifted surface must not collapse into the black background.
+    fun lifted(c: Color) = if (black && c == bg) lerp(bg, fg, 0.06f) else c
     return (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = primary, onPrimary = Color(onPrimary),
         primaryContainer = tint(primary, 0.30f), onPrimaryContainer = fg, inversePrimary = primary,
@@ -74,14 +81,14 @@ fun CrushPalette.toColorScheme(): ColorScheme {
         secondaryContainer = tint(secondary, 0.24f), onSecondaryContainer = fg,
         tertiary = tertiary, onTertiary = onColor(tertiary),
         tertiaryContainer = tint(tertiary, 0.24f), onTertiaryContainer = fg,
-        background = bg, onBackground = fg, surface = bg, onSurface = fg,
-        surfaceVariant = Color(bgLeastVisible), onSurfaceVariant = Color(fgSubtle), surfaceTint = primary,
-        inverseSurface = fg, inverseOnSurface = bg,
+        background = base, onBackground = fg, surface = base, onSurface = fg,
+        surfaceVariant = lifted(Color(bgLeastVisible)), onSurfaceVariant = Color(fgSubtle), surfaceTint = primary,
+        inverseSurface = fg, inverseOnSurface = base,
         error = error, onError = onColor(error), errorContainer = tint(error, 0.28f), onErrorContainer = fg,
         outline = Color(fgMoreSubtle), outlineVariant = Color(separator), scrim = Color.Black,
-        surfaceBright = Color(bgLessVisible), surfaceDim = bg,
-        surfaceContainerLowest = bg, surfaceContainerLow = surfaceLow, surfaceContainer = Color(bgLeastVisible),
-        surfaceContainerHigh = Color(bgLessVisible), surfaceContainerHighest = Color(bgMostVisible),
+        surfaceBright = lifted(Color(bgLessVisible)), surfaceDim = base,
+        surfaceContainerLowest = base, surfaceContainerLow = lifted(surfaceLow), surfaceContainer = lifted(Color(bgLeastVisible)),
+        surfaceContainerHigh = lifted(Color(bgLessVisible)), surfaceContainerHighest = lifted(Color(bgMostVisible)),
     )
 }
 
@@ -98,17 +105,20 @@ val CrushTypography = Typography().let { t ->
 }
 
 val CrushShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(28.dp),
 )
 
 /** Monospace text style used for code, commands and diffs. */
 val CodeStyle = TextStyle(fontFamily = Mono, fontSize = 13.sp, lineHeight = 18.sp)
 
+/** Small uppercase-friendly monospace label: group headers, badges, chips, model names. */
+val MonoLabel = TextStyle(fontFamily = Mono, fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp)
+
 /** The app theme: [palette] is what Crush itself would show for the open workspace. */
 @Composable
-fun CrushTheme(palette: CrushPalette = ThemeResolver.default, content: @Composable () -> Unit) {
-    val scheme = remember(palette) { palette.toColorScheme() }
+fun CrushTheme(palette: CrushPalette = ThemeResolver.default, amoled: Boolean = false, content: @Composable () -> Unit) {
+    val scheme = remember(palette, amoled) { palette.toColorScheme(amoled) }
     val extras = remember(palette) { CrushExtras(palette) }
     val view = LocalView.current
     if (!view.isInEditMode) {

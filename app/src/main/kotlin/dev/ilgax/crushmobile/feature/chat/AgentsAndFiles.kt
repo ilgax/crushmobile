@@ -1,5 +1,12 @@
 package dev.ilgax.crushmobile.feature.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
+import dev.ilgax.crushmobile.ui.components.pulse
+import dev.ilgax.crushmobile.ui.theme.MonoLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,10 +55,10 @@ import dev.ilgax.crushmobile.ui.theme.crush
 /** A read-only pill for a count that has nothing to open (the TUI header's "N jobs"). */
 @Composable
 internal fun InfoPill(text: String, busy: Boolean = false) {
-    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (busy) { CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp, color = MaterialTheme.crush.busy); Spacer(Modifier.width(8.dp)) }
-            Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (busy) { Box(Modifier.size(8.dp).pulse(true).background(MaterialTheme.crush.busy, CircleShape)); Spacer(Modifier.width(8.dp)) }
+            Text(text, style = MonoLabel.copy(letterSpacing = 0.2.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -69,11 +76,11 @@ internal fun AgentsSheet(dispatches: List<ChatItems.Dispatch>, onOpen: (String) 
                         Modifier.fillMaxWidth().clickable { onOpen(d.childSessionId); onDismiss() }.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (d.running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.crush.busy)
+                        if (d.running) Box(Modifier.size(16.dp).padding(4.dp).pulse(true).background(MaterialTheme.crush.busy, CircleShape))
                         else Icon(Icons.Filled.Check, "Reported", Modifier.size(16.dp), tint = MaterialTheme.crush.success)
                         Spacer(Modifier.width(12.dp))
                         Text(d.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (d.running) "working" else "done", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
+                        Text(if (d.running) "working" else "done", style = MonoLabel, color = MaterialTheme.colorScheme.outline)
                     }
                     HorizontalDivider()
                 }
@@ -95,7 +102,7 @@ internal fun SubAgentPage(childId: String, state: ChatState, onBack: () -> Unit,
                 Text("Sub-agent", style = MaterialTheme.typography.titleMedium)
             }
             if (items.isEmpty()) {
-                Text("Nothing here yet.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("None", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else content(items)
         }
     }
@@ -109,7 +116,7 @@ internal fun ChangedFilesSheet(files: List<ChangedFile>, root: String?, onDismis
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("${files.size} ${if (files.size == 1) "file" else "files"} changed", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
-            if (files.isEmpty()) Text("No file has changed in this session.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (files.isEmpty()) Text("None", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             LazyColumn(Modifier.heightIn(max = 520.dp)) {
                 items(files, key = { it.path }) { f ->
                     Row(

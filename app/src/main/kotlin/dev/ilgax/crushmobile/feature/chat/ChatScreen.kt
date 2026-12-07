@@ -1,5 +1,6 @@
 package dev.ilgax.crushmobile.feature.chat
 
+import dev.ilgax.crushmobile.ui.components.GradientButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,9 +107,7 @@ fun ChatScreen(
                     onPrimary = { scope.launch { chat.load() } },
                 )
                 !state.loaded -> LoadingState("Loading messages")
-                items.isEmpty() -> EmptyState(
-                    Icons.Filled.Add, "Ask Crush anything", "Describe what you want done in this folder.",
-                )
+                items.isEmpty() -> EmptyState(Icons.Filled.Add, "Ask Crush anything")
                 else -> MessageList(items, streaming = state.busy)
             }
         }
@@ -203,13 +202,12 @@ private fun AgentNotReady(message: String, onRetry: () -> Unit, onTerminal: () -
             .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.crush.warning.copy(alpha = 0.14f)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(if (missing) "Crush has no model provider yet" else "The agent is not ready", style = MaterialTheme.typography.titleSmall)
-        Text(
-            if (missing) "Sign in to Charm Hyper to use Prism, or configure a provider in the terminal (sign in or add an API key) and retry."
-            else message.ifBlank { "The agent could not start." },
+        Text(if (missing) "No model. Sign in to Hyper." else "The agent is not ready", style = MaterialTheme.typography.titleSmall)
+        if (!missing) Text(
+            message.ifBlank { "The agent could not start." },
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (missing) Button(onUsePrism, Modifier.fillMaxWidth()) { Text("Use Prism (Charm Hyper)") }
+        if (missing) GradientButton("Use Prism (Charm Hyper)", onUsePrism, Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (missing) {
                 OutlinedButton(onRetry) { Text("Retry") }

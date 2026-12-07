@@ -33,14 +33,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.ilgax.crushmobile.ui.theme.crush
 
 /** Centered illustration-less empty state: icon, title, body and up to two actions. */
 @Composable
 fun EmptyState(
-    icon: ImageVector,
+    icon: ImageVector?,
     title: String,
-    body: String,
+    body: String? = null,
     modifier: Modifier = Modifier,
     primaryLabel: String? = null,
     onPrimary: (() -> Unit)? = null,
@@ -51,16 +52,24 @@ fun EmptyState(
         modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(72.dp)) {
-            Icon(icon, null, Modifier.padding(20.dp), tint = MaterialTheme.colorScheme.primary)
-        }
+        CrushWordmark()
+        Spacer(Modifier.height(10.dp))
+        StripeDivider(Modifier.width(96.dp))
         Spacer(Modifier.height(20.dp))
+        if (icon != null) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(64.dp)) {
+                Icon(icon, null, Modifier.padding(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (!body.isNullOrEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
         if (primaryLabel != null && onPrimary != null) {
             Spacer(Modifier.height(24.dp))
-            Button(onPrimary) { Text(primaryLabel) }
+            GradientButton(primaryLabel, onPrimary)
         }
         if (secondaryLabel != null && onSecondary != null) {
             Spacer(Modifier.height(8.dp))
@@ -133,7 +142,7 @@ fun Banner(
         BannerKind.Warning -> MaterialTheme.crush.warning
         BannerKind.Info -> MaterialTheme.crush.info
     }
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = bg) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = bg) {
         Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Warning, null, Modifier.size(18.dp), tint = accent)
             Spacer(Modifier.width(10.dp))
@@ -152,10 +161,7 @@ fun StatusDot(color: Color, size: Dp = 9.dp, modifier: Modifier = Modifier) {
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text.uppercase(), modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
-    )
+    GroupHeader(text, modifier)
 }
 
 /** An OpenSSH public key with copy and share buttons. */
@@ -163,9 +169,9 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 fun PublicKeyCard(publicKey: String, modifier: Modifier = Modifier, fingerprint: String? = null) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(publicKey, style = dev.ilgax.crushmobile.ui.theme.CodeStyle)
-        fingerprint?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        fingerprint?.let { Text(it, style = dev.ilgax.crushmobile.ui.theme.MonoLabel.copy(letterSpacing = 0.2.sp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ clipboard.setText(androidx.compose.ui.text.AnnotatedString(publicKey)) }, enabled = publicKey.isNotEmpty()) { Text("Copy") }
             OutlinedButton(

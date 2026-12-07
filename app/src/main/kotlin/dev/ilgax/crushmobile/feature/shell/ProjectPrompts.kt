@@ -20,6 +20,9 @@ import dev.ilgax.crushmobile.domain.chat.UpdateNotice
 import dev.ilgax.crushmobile.domain.workspace.WorkspaceSession
 import dev.ilgax.crushmobile.ui.components.Banner
 import dev.ilgax.crushmobile.ui.components.BannerKind
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.components.rememberHaptics
+import dev.ilgax.crushmobile.ui.theme.CodeStyle
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -30,6 +33,7 @@ internal fun InitProjectDialog(ws: WorkspaceSession, onYes: () -> Unit, onNo: ()
     val needs by ws.needsInit.collectAsStateWithLifecycle()
     val config by ws.config.collectAsStateWithLifecycle()
     var answered by remember(ws) { mutableStateOf(false) }
+    val haptics = rememberHaptics()
     if (!needs || answered) return
     val initFile = (((config as? JsonObject)?.get("options") as? JsonObject)?.get("initialize_as") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: "AGENTS.md"
     AlertDialog(
@@ -37,13 +41,13 @@ internal fun InitProjectDialog(ws: WorkspaceSession, onYes: () -> Unit, onNo: ()
         title = { Text("Would you like to initialize this project?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(ws.path, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                Text(ws.path, style = CodeStyle, color = MaterialTheme.colorScheme.primary)
                 Text("When I initialize your codebase I examine the project and put the result into an $initFile file which serves as general context.")
                 Text("You can also initialize anytime by typing / in the message box.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Would you like to initialize now?")
             }
         },
-        confirmButton = { TextButton({ answered = true; onYes() }, Modifier.heightIn(min = 48.dp)) { Text("Yep!") } },
+        confirmButton = { GradientButton("Yep!", { haptics.confirm(); answered = true; onYes() }) },
         dismissButton = { TextButton({ answered = true; onNo() }, Modifier.heightIn(min = 48.dp)) { Text("Nope") } },
     )
 }

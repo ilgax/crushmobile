@@ -52,7 +52,7 @@ public data class ConnectionProfile(
 
         /** The (single) local Termux profile; the user name is filled in by the onboarding. */
         public fun termux(user: String = "", crushCommand: String = DEFAULT_CRUSH_COMMAND): ConnectionProfile = ConnectionProfile(
-            id = TERMUX_ID, name = "This phone (Termux)", kind = ProfileKind.LocalTermux, host = "127.0.0.1",
+            id = TERMUX_ID, name = "This device (Termux)", kind = ProfileKind.LocalTermux, host = "127.0.0.1",
             port = TERMUX_PORT, user = user, auth = AuthKind.AppKey, crushCommand = crushCommand,
             socketPath = "~/.crush-mobile/crush.sock",
         )

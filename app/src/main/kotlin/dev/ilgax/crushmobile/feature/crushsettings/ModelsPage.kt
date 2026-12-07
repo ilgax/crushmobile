@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -35,7 +34,9 @@ import dev.ilgax.crushmobile.domain.settings.ConfigSchema
 import dev.ilgax.crushmobile.domain.settings.Restart
 import dev.ilgax.crushmobile.domain.settings.SettingsCatalog
 import dev.ilgax.crushmobile.feature.shell.AppViewModel
-import dev.ilgax.crushmobile.ui.components.SectionLabel
+import dev.ilgax.crushmobile.ui.components.GroupHeader
+import dev.ilgax.crushmobile.ui.components.GradientButton
+import dev.ilgax.crushmobile.ui.theme.CodeStyle
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -85,18 +86,18 @@ private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())
 @Composable
 fun ModelsPage(env: SettingsEnv, app: AppViewModel = hiltViewModel()) {
     val choices = rememberChoices(env)
-    Text("Models", style = MaterialTheme.typography.titleMedium)
+    GroupHeader("Models")
     listOf("large" to "Large model (the main agent)", "small" to "Small model (titles and summaries)").forEach { (type, title) ->
         ModelCard(type, title, choices, env)
     }
     HyperCard(env, app)
-    SectionLabel("Providers")
+    GroupHeader("Providers")
     ProviderList(env, choices)
     TieredBody(
         listOf(SettingsCatalog.providerCatalog), emptyList(), env, "area/Models",
         more = {
             listOf("large", "small").forEach { t ->
-                SectionLabel("${t.replaceFirstChar { it.uppercase() }} model options")
+                GroupHeader("${t.replaceFirstChar { it.uppercase() }} model options")
                 SettingsCatalog.selectedModels.settings.filter { it.tier == dev.ilgax.crushmobile.domain.settings.Tier.More && it.control != dev.ilgax.crushmobile.domain.settings.Control.ModelPicker && it.control != dev.ilgax.crushmobile.domain.settings.Control.ProviderPicker }
                     .forEach { st -> SettingRow(st, env.actions(st, listOf(t))) }
             }
@@ -120,15 +121,15 @@ private fun ModelCard(type: String, title: String, choices: List<ModelChoice>, e
             }
         }
     }
-    Card(Modifier.fillMaxWidth()) {
+    Card(colors = settingsCardColors(), shape = SettingsCardShape, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(
                 if (model.isBlank()) "Not chosen" else (cur?.let { "${it.name} · ${it.providerName}" } ?: "$model · $prov"),
-                style = MaterialTheme.typography.bodyLarge,
+                style = if (model.isBlank()) MaterialTheme.typography.bodyLarge else CodeStyle,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button({ picking = true }) { Text(if (model.isBlank()) "Choose" else "Change") }
+                GradientButton(if (model.isBlank()) "Choose" else "Change", { picking = true })
                 if (cur != null && cur.efforts.isNotEmpty()) {
                     val shown = sel.str("reasoning_effort").ifBlank { cur.defaultEffort }
                     OutlinedButton({ effortMenu = true }) { Text("Reasoning: " + (cur.efforts.firstOrNull { it.first == shown }?.second ?: shown.ifBlank { "default" })) }
@@ -165,7 +166,7 @@ fun ModelPickerDialog(choices: List<ModelChoice>, onDismiss: () -> Unit, onPick:
         text = {
             Column {
                 OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search") })
-                if (choices.isEmpty()) Text("No models yet. Sign in to Hyper or add a provider first.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+                if (choices.isEmpty()) Text("No models", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(shown, key = { it.provider + "/" + it.id }) { m ->
                         Column(Modifier.fillMaxWidth().clickable { onPick(m) }.padding(vertical = 8.dp)) {
@@ -183,12 +184,12 @@ fun ModelPickerDialog(choices: List<ModelChoice>, onDismiss: () -> Unit, onPick:
 @Composable
 private fun HyperCard(env: SettingsEnv, app: AppViewModel) {
     val signedIn = env.controller.value("providers.*.oauth", "hyper") != null
-    Card(Modifier.fillMaxWidth()) {
+    Card(colors = settingsCardColors(), shape = SettingsCardShape, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Charm Hyper", style = MaterialTheme.typography.titleSmall)
             Text(if (signedIn) "Signed in." else "Not signed in.", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(app::startHyperSignIn) { Text(if (signedIn) "Sign in again" else "Sign in") }
+                GradientButton(if (signedIn) "Sign in again" else "Sign in", app::startHyperSignIn)
                 if (signedIn) OutlinedButton({
                     env.scope.launch {
                         // Sign-in is saved at the global scope (as the TUI does), so sign-out removes it there.
@@ -212,7 +213,7 @@ private fun ProviderList(env: SettingsEnv, choices: List<ModelChoice>) {
     ids.forEach { (id, name) ->
         val p = configured[id] as? JsonObject
         val hasKey = p.str("api_key").isNotBlank() || p?.get("oauth") != null
-        Card(Modifier.fillMaxWidth().clickable { env.navigate("entity/${SettingsCatalog.provider.id}/$id") }) {
+        Card(colors = settingsCardColors(), shape = SettingsCardShape, modifier = Modifier.fillMaxWidth().clickable { env.navigate("entity/${SettingsCatalog.provider.id}/$id") }) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(name.ifBlank { id }, style = MaterialTheme.typography.titleSmall)
@@ -276,7 +277,7 @@ fun ProviderPage(id: String, env: SettingsEnv, back: () -> Unit) {
             )
         },
         more = {
-            SectionLabel("Models of this provider")
+            GroupHeader("Models of this provider")
             ObjectArrayEditor(
                 env, "providers.*.models", listOf(id), SettingsCatalog.providerModels.settings,
                 title = { ((it["name"] as? JsonPrimitive)?.contentOrNull).orEmpty().ifBlank { (it["id"] as? JsonPrimitive)?.contentOrNull.orEmpty() } },
