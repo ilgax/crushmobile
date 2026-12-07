@@ -2,6 +2,7 @@ package dev.ilgax.crushmobile.feature.shell
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ilgax.crushmobile.domain.connection.ConnectionFailure
 import dev.ilgax.crushmobile.domain.connection.ConnectionState
+import dev.ilgax.crushmobile.ui.theme.crush
 import dev.ilgax.crushmobile.feature.chat.ChatScreen
 import dev.ilgax.crushmobile.feature.terminal.TerminalScreen
 import dev.ilgax.crushmobile.ui.components.EmptyState
@@ -68,6 +70,7 @@ fun MainScreen(vm: AppViewModel) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
+    val offline by vm.offlineView.collectAsStateWithLifecycle()
 
     val pendingFolder by vm.pendingFolder.collectAsStateWithLifecycle()
     pendingFolder?.let { f ->
@@ -100,7 +103,7 @@ fun MainScreen(vm: AppViewModel) {
 
     ModalNavigationDrawer(
         drawerState = drawer,
-        drawerContent = { AppDrawer(vm, closeDrawer = { scope.launch { drawer.close() } }) },
+        drawerContent = { AppDrawer(vm, drawerOpen = drawer.currentValue != DrawerValue.Closed || drawer.targetValue != DrawerValue.Closed, closeDrawer = { scope.launch { drawer.close() } }) },
     ) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -113,7 +116,14 @@ fun MainScreen(vm: AppViewModel) {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                     navigationIcon = {
-                        IconButton({ scope.launch { drawer.open() } }) { Icon(Icons.Filled.Menu, "Open menu") }
+                        // D59: a dot when another session of this folder needs you (yellow) or has news (blue).
+                        val other = (ws as? WorkspaceUi.Open)?.session?.status?.collectAsStateWithLifecycle()?.value?.others
+                        IconButton({ scope.launch { drawer.open() } }) {
+                            Box {
+                                Icon(Icons.Filled.Menu, "Open menu")
+                                if (other != null) SessionDotView(other, Modifier.align(Alignment.TopEnd), size = 8.dp)
+                            }
+                        }
                     },
                     title = {
                         // D49: the session's title (live, so auto-titles and renames show at once), then folder and connection.
@@ -156,12 +166,24 @@ fun MainScreen(vm: AppViewModel) {
                         primaryLabel = "Open menu", onPrimary = { scope.launch { drawer.open() } },
                     )
                     else -> when (val cs = connState) {
-                        is ConnectionState.Connecting -> LoadingState(notice ?: cs.step)
+                        is ConnectionState.Connecting -> offline?.takeIf { it.state != null }?.let { SnapshotChat(vm, it) } ?: LoadingState(notice ?: cs.step)
                         ConnectionState.Disconnected -> if (notice != null) LoadingState(notice!!) else EmptyState(
                             Icons.Filled.Settings, profile!!.name, "Not connected",
                             primaryLabel = "Connect", onPrimary = { vm.connect(profile!!.id) },
                         )
-                        is ConnectionState.Failed -> FailureView(vm, profile!!.id, cs.failure, profile!!.kind == dev.ilgax.crushmobile.domain.profile.ProfileKind.LocalTermux)
+                        is ConnectionState.Failed -> {
+                            val saved = offline?.takeIf { it.state != null }
+                            val f = cs.failure
+                            if (saved != null && (f is ConnectionFailure.Network || f is ConnectionFailure.ServerUnreachable)) {
+                                SnapshotChat(vm, saved) {
+                                    dev.ilgax.crushmobile.ui.components.Banner(
+                                        f.title, Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        kind = dev.ilgax.crushmobile.ui.components.BannerKind.Error,
+                                        actionLabel = "Retry", onAction = { vm.connect(profile!!.id) },
+                                    )
+                                }
+                            } else FailureView(vm, profile!!.id, f, profile!!.kind == dev.ilgax.crushmobile.domain.profile.ProfileKind.LocalTermux)
+                        }
                         is ConnectionState.Connected -> when (tab) {
                             Tab.Terminal -> vm.liveConnections.collectAsStateWithLifecycle().value[profile!!.id]?.let { conn ->
                                 key(profile!!.id, workspace?.path) { TerminalScreen(conn, workspace?.path) }
@@ -206,7 +228,11 @@ private fun ConnectedChat(
 ) {
     val sessionLoading by vm.sessionLoading.collectAsStateWithLifecycle()
     val hyperSignIn by vm.hyperSignIn.collectAsStateWithLifecycle()
+    val offline by vm.offlineView.collectAsStateWithLifecycle()
+    val online by vm.online.collectAsStateWithLifecycle()
+    val reconnecting by vm.reconnecting.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
+        LinkChip(online, reconnecting, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         cs.versionWarning?.let {
             dev.ilgax.crushmobile.ui.components.Banner(
                 it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = dev.ilgax.crushmobile.ui.components.BannerKind.Warning,
@@ -215,13 +241,15 @@ private fun ConnectedChat(
         (workspace as? WorkspaceUi.Open)?.let { UpdateBanner(it.session) }
         when (workspace) {
             null -> WorkspaceChooser(vm)
-            is WorkspaceUi.Opening -> LoadingState("Opening ${workspace.path}")
+            is WorkspaceUi.Opening ->
+                offline?.takeIf { it.state != null && it.workspace == workspace.path }?.let { SnapshotChat(vm, it) } ?: LoadingState("Opening ${workspace.path}")
             is WorkspaceUi.Failed -> ErrorState(
                 "Could not open the folder", workspace.message, onPrimary = { vm.openWorkspace(workspace.path) },
                 secondaryLabel = "Choose another folder", onSecondary = vm::closeWorkspace,
             )
             is WorkspaceUi.Open -> when {
-                sessionLoading -> LoadingState("Loading the session")
+                sessionLoading ->
+                    offline?.takeIf { it.state != null && it.sessionId == sessionId }?.let { SnapshotChat(vm, it) } ?: LoadingState("Loading the session")
                 chat == null -> EmptyState(
                     Icons.Filled.Add, "No sessions",
                     primaryLabel = "New session", onPrimary = vm::newSession,
@@ -239,6 +267,26 @@ private fun ConnectedChat(
             dev.ilgax.crushmobile.feature.chat.CredentialHost(it.session)
             InitProjectDialog(it.session, onYes = vm::initializeProject, onNo = vm::skipInitialize)
         }
+    }
+}
+
+/** The saved copy of a session, read-only (D58); prompts typed on it go to the outbox. */
+@Composable
+private fun SnapshotChat(vm: AppViewModel, view: OfflineView, top: @Composable () -> Unit = {}) {
+    val all by vm.outboxItems.collectAsStateWithLifecycle()
+    val mine = remember(all, view) { all.filter { it.connectionId == view.profileId && it.workspace == view.workspace && it.sessionId == view.sessionId } }
+    val drafts = remember(view.profileId, view.workspace, view.sessionId) { vm.draftsFor(view) }
+    dev.ilgax.crushmobile.feature.chat.OfflineChat(
+        view.state!!, mine, drafts, view.workspace, { t, a -> vm.sendOffline(view, t, a) }, vm::cancelOutbox, vm::retryOutbox, top,
+    )
+}
+
+/** "offline" while the device has no network, a pulsing "reconnecting" while the event stream is being re-established (D58). */
+@Composable
+internal fun LinkChip(online: Boolean, reconnecting: Boolean, modifier: Modifier = Modifier) {
+    when {
+        !online -> dev.ilgax.crushmobile.ui.components.StatusChip("offline", MaterialTheme.colorScheme.outline, modifier)
+        reconnecting -> dev.ilgax.crushmobile.ui.components.StatusChip("reconnecting", MaterialTheme.crush.warning, modifier, pulsing = true)
     }
 }
 

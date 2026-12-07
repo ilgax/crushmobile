@@ -3,7 +3,16 @@ package dev.ilgax.crushmobile.feature.shell
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.ilgax.crushmobile.api.NetworkMonitor
 import dev.ilgax.crushmobile.domain.chat.ChatController
+import dev.ilgax.crushmobile.domain.chat.ChatState
+import dev.ilgax.crushmobile.domain.chat.PendingAttachment
+import dev.ilgax.crushmobile.domain.offline.DraftKey
+import dev.ilgax.crushmobile.domain.offline.DraftStore
+import dev.ilgax.crushmobile.domain.offline.OutboxItem
+import dev.ilgax.crushmobile.domain.offline.OutboxStore
+import dev.ilgax.crushmobile.domain.offline.SessionDrafts
+import dev.ilgax.crushmobile.domain.offline.SnapshotStore
 import dev.ilgax.crushmobile.domain.connection.ConnectionFailure
 import dev.ilgax.crushmobile.domain.connection.ConnectionFailureException
 import dev.ilgax.crushmobile.domain.connection.ConnectionState
@@ -81,6 +90,18 @@ sealed interface WorkspaceUi {
     data class Failed(override val path: String, val message: String) : WorkspaceUi
 }
 
+/**
+ * What was last seen of a workspace and session, shown read-only while the live data loads or the server is not
+ * reachable (D58). [state] is null when only the session list was saved.
+ */
+data class OfflineView(
+    val profileId: String,
+    val workspace: String,
+    val sessionId: String?,
+    val title: String?,
+    val state: ChatState?,
+)
+
 /** Navigation and selection state of the whole app: connection -> workspace -> session (D27). */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -93,6 +114,10 @@ class AppViewModel @Inject constructor(
     appearance: AppearanceSettings,
     private val knownHosts: KnownHostsStore,
     val prompts: PromptBridge,
+    network: NetworkMonitor,
+    private val snapshots: SnapshotStore,
+    private val outbox: OutboxStore,
+    private val drafts: DraftStore,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
     val profiles: StateFlow<List<ConnectionProfile>> =
@@ -154,6 +179,55 @@ class AppViewModel @Inject constructor(
         .map(ThemeResolver::fromConfig)
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeResolver.default)
 
+    /** False while the device has no network (D58). */
+    val online: StateFlow<Boolean> = network.status.map { it.available }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** True while the selected connection's workspace lost its event stream and is getting it back. */
+    val reconnecting: StateFlow<Boolean> = selectedConnection
+        .flatMapLatest { it?.reconnecting ?: flowOf(false) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _offlineView = MutableStateFlow<OfflineView?>(null)
+
+    /** The saved copy of what is being opened; shown until the live chat is ready. */
+    val offlineView: StateFlow<OfflineView?> = _offlineView.asStateFlow()
+
+    /** Prompts waiting for a connection (all of them; the screens pick theirs). */
+    val outboxItems: StateFlow<List<OutboxItem>> = outbox.items
+
+    private var offlineJob: Job? = null
+
+    /** Loads the snapshot of [workspace] (and of [sessionId], else the newest session) into [offlineView]. */
+    private fun showSnapshot(profileId: String, workspace: String?, sessionId: String? = null) {
+        offlineJob?.cancel()
+        if (workspace == null) { _offlineView.value = null; return }
+        offlineJob = viewModelScope.launch {
+            val sessions = snapshots.loadSessions(profileId, workspace)
+            val sid = sessionId ?: sessions?.firstOrNull()?.id
+            val t = sid?.let { snapshots.loadTranscript(profileId, workspace, it) }
+            _offlineView.value = if (sessions == null && t == null) null else OfflineView(
+                profileId, workspace, sid, sessions?.firstOrNull { it.id == sid }?.title?.ifBlank { null },
+                t?.let { ChatState(it.sessionId, loaded = true, messages = it.messages, nested = it.nested) },
+            )
+        }
+    }
+
+    /** A prompt written against the saved copy: it goes to the outbox and is sent once the workspace is open. */
+    fun sendOffline(view: OfflineView, text: String, attachments: List<PendingAttachment>) {
+        val sid = view.sessionId ?: return
+        val t = text.trim()
+        viewModelScope.launch {
+            runCatching { outbox.add(view.profileId, view.workspace, sid, t, attachments, false, UUID.randomUUID().toString()) }
+        }
+    }
+
+    fun cancelOutbox(id: String) { viewModelScope.launch { runCatching { outbox.remove(id) } } }
+    fun retryOutbox(id: String) { viewModelScope.launch { runCatching { outbox.retry(id) } } }
+
+    /** The composer drafts of the saved copy (a session that is not open yet). */
+    fun draftsFor(view: OfflineView): SessionDrafts? =
+        view.sessionId?.let { SessionDrafts(drafts, DraftKey(view.profileId, view.workspace, it), viewModelScope) }
+
     /** Pure black backgrounds in dark themes (Settings, Appearance). */
     val amoled: StateFlow<Boolean> = appearance.amoled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -173,6 +247,7 @@ class AppViewModel @Inject constructor(
             _selectedProfileId.value = id
             clearWorkspace()
             _tab.value = Tab.Chat
+            showSnapshot(id, profiles.value.firstOrNull { it.id == id }?.recentWorkspaces?.firstOrNull())
             connect(id)
         }
         _screen.value = Screen.Main
@@ -252,6 +327,7 @@ class AppViewModel @Inject constructor(
     private fun clearWorkspace() {
         workspaceJob?.cancel(); chatJob?.cancel()
         _chat.value?.stop()
+        offlineJob?.cancel(); _offlineView.value = null
         _workspace.value = null; _chat.value = null; _sessionId.value = null; _sessionLoading.value = false
     }
 
@@ -263,6 +339,7 @@ class AppViewModel @Inject constructor(
         _pendingFolder.value = null
         _workspace.value = WorkspaceUi.Opening(p)
         _tab.value = Tab.Chat
+        showSnapshot(conn.profile.id, p)
         workspaceJob = viewModelScope.launch {
             try {
                 val info = conn.inspectFolder(p) // `~` forms become absolute
@@ -459,6 +536,7 @@ class AppViewModel @Inject constructor(
         _sessionId.value = id
         _sessionLoading.value = true
         _tab.value = Tab.Chat
+        selectedProfileId.value?.let { showSnapshot(it, ws.path, id) }
         chatJob = viewModelScope.launch {
             try {
                 _chat.value = ws.openChat(id)

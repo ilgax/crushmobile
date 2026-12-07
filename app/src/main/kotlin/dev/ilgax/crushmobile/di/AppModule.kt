@@ -1,6 +1,17 @@
 package dev.ilgax.crushmobile.di
 
 import android.content.Context
+import android.net.ConnectivityManager
+import dev.ilgax.crushmobile.api.NetworkMonitor
+import dev.ilgax.crushmobile.data.FileDraftStore
+import dev.ilgax.crushmobile.data.FileOutboxStore
+import dev.ilgax.crushmobile.data.FileSeenStore
+import dev.ilgax.crushmobile.data.FileSnapshotStore
+import dev.ilgax.crushmobile.domain.session.SeenStore
+import dev.ilgax.crushmobile.domain.offline.DraftStore
+import dev.ilgax.crushmobile.domain.offline.OutboxStore
+import dev.ilgax.crushmobile.domain.offline.SnapshotStore
+import dev.ilgax.crushmobile.session.AndroidNetworkMonitor
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -89,6 +100,24 @@ object AppModule {
     }
 
     @Provides @Singleton
-    fun connectionDeps(secrets: SecretStore, appKey: AppKey, knownHosts: KnownHostsStore, prompter: UserPrompter): ConnectionDeps =
-        ConnectionDeps(secrets, appKey, knownHosts, prompter)
+    fun networkMonitor(@ApplicationContext ctx: Context, @AppScope scope: CoroutineScope): NetworkMonitor =
+        AndroidNetworkMonitor(ctx.getSystemService(ConnectivityManager::class.java), scope)
+
+    @Provides @Singleton
+    fun outboxStore(@ApplicationContext ctx: Context): OutboxStore = FileOutboxStore(File(ctx.filesDir, "outbox"))
+
+    @Provides @Singleton
+    fun draftStore(@ApplicationContext ctx: Context): DraftStore = FileDraftStore(File(ctx.filesDir, "drafts"), File(ctx.cacheDir, "drafts"))
+
+    @Provides @Singleton
+    fun snapshotStore(@ApplicationContext ctx: Context): SnapshotStore = FileSnapshotStore(File(ctx.filesDir, "snapshots"))
+
+    @Provides @Singleton
+    fun seenStore(@ApplicationContext ctx: Context): SeenStore = FileSeenStore(File(ctx.filesDir, "seen"))
+
+    @Provides @Singleton
+    fun connectionDeps(
+        secrets: SecretStore, appKey: AppKey, knownHosts: KnownHostsStore, prompter: UserPrompter,
+        network: NetworkMonitor, outbox: OutboxStore, drafts: DraftStore, snapshots: SnapshotStore, seen: SeenStore,
+    ): ConnectionDeps = ConnectionDeps(secrets, appKey, knownHosts, prompter, network = network, outbox = outbox, drafts = drafts, snapshots = snapshots, seen = seen)
 }

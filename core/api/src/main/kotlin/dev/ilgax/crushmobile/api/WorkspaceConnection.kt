@@ -21,6 +21,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.coroutineScope
 import java.io.IOException
 import java.util.UUID
 
@@ -67,6 +69,10 @@ public class WorkspaceConnection(
     private val agentInit: AgentInit = AgentInit.Interactive,
     private val connectTimeoutMs: Long = 30_000,
     private val backoffMs: (attempt: Int) -> Long = { n -> minOf(500L shl minOf(n, 5), 10_000L) },
+    /** The device's network: offline pauses reconnecting, a return or change reconnects at once. */
+    private val network: NetworkMonitor = NetworkMonitor.None,
+    /** Called before a network-triggered reconnect; the owner drops its SSH session on [NetworkAction.DropAndReconnect]. */
+    private val onNetworkAction: suspend (NetworkAction) -> Unit = {},
 ) {
     public enum class State { Idle, Connecting, Connected, Reconnecting, Closed }
 
@@ -86,12 +92,34 @@ public class WorkspaceConnection(
     /** The last automatic agent-init failure (null after a success or when [agentInit] is None). */
     public val agentInitError: StateFlow<IOException?> = _agentInitError.asStateFlow()
 
+    private val gate = ReconnectGate(backoffMs) { onNetworkAction(it) }
+    private var networkJob: Job? = null
+
+    /** False while the device has no network (reconnecting is paused). */
+    public val online: StateFlow<Boolean> get() = gate.online
+
+    /** Reconnects now (backoff reset), e.g. after a failed liveness check or a dropped SSH session. */
+    public fun forceReconnect() { gate.kick() }
+
+    /** Cheap liveness check: a `health` call that must answer within [timeoutMs]; on failure a reconnect starts at once. */
+    public suspend fun checkAlive(timeoutMs: Long = 3_000): Boolean {
+        if (_state.value == State.Idle || _state.value == State.Closed) return true
+        val ok = try {
+            withTimeoutOrNull(timeoutMs) { api.health(); true } ?: false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            false
+        }
+        if (!ok) forceReconnect()
+        return ok
+    }
+
     private val workspaceLock = Mutex()
     private var job: Job? = null
     @Volatile private var currentSessionId: String? = null
     @Volatile private var needsReconnectedSignal = false
     @Volatile private var everConnected = false
-    @Volatile private var attempt = 0
 
     public val workspaceId: String
         get() = checkNotNull(_workspace.value) { "WorkspaceConnection is not open" }.id
@@ -110,6 +138,7 @@ public class WorkspaceConnection(
             throw e
         }
         val firstAttach = CompletableDeferred<Unit>()
+        networkJob = scope.launch { gate.observe(network.status) }
         job = scope.launch { runLoop(firstAttach) }
         try {
             withTimeout(connectTimeoutMs) { firstAttach.await() }
@@ -155,6 +184,8 @@ public class WorkspaceConnection(
         withContext(NonCancellable) {
             job?.cancelAndJoin()
             job = null
+            networkJob?.cancelAndJoin()
+            networkJob = null
             try {
                 api.deleteClient(clientId)
             } catch (_: IOException) {
@@ -167,6 +198,8 @@ public class WorkspaceConnection(
         withContext(NonCancellable) {
             job?.cancelAndJoin()
             job = null
+            networkJob?.cancelAndJoin()
+            networkJob = null
             _state.value = State.Idle
             try { api.deleteClient(clientId) } catch (_: IOException) { }
         }
@@ -206,17 +239,26 @@ public class WorkspaceConnection(
     }
 
     private suspend fun runLoop(firstAttach: CompletableDeferred<Unit>) {
-        attempt = 0
         while (scope.isActive) {
             try {
                 val ws = ensureWorkspace()
-                eventSource.stream(ws.id, clientId, onConnected = {
-                    scope.launch { onAttached(firstAttach) }
-                }).collect { _events.emit(it) }
-                // Stream ended without error (server closed it, e.g. we fell behind): reconnect.
+                gate.clearKick()
+                var kicked = false
+                coroutineScope {
+                    val stream = launch {
+                        eventSource.stream(ws.id, clientId, onConnected = {
+                            scope.launch { onAttached(firstAttach) }
+                        }).collect { _events.emit(it) }
+                    }
+                    // A network change or a failed liveness check ends a stream that may be dead without knowing it.
+                    val watcher = launch { gate.awaitKick(); kicked = true; stream.cancel() }
+                    stream.join()
+                    watcher.cancel()
+                }
+                // Stream ended (server closed it, we fell behind, or we were kicked): reconnect.
                 needsReconnectedSignal = true
                 _state.value = State.Reconnecting
-                delay(backoffMs(attempt++))
+                if (kicked) gate.reset() else gate.backoff()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WorkspaceNotFoundException) {
@@ -224,6 +266,7 @@ public class WorkspaceConnection(
                 workspaceLock.withLock { _workspace.value = null }
                 needsReconnectedSignal = true
                 _state.value = if (everConnected) State.Reconnecting else State.Connecting
+                gate.reset()
                 delay(backoffMs(0))
             } catch (e: CrushApiException) {
                 if (e.status == 400 && !everConnected) {
@@ -233,11 +276,11 @@ public class WorkspaceConnection(
                 }
                 needsReconnectedSignal = true
                 _state.value = if (everConnected) State.Reconnecting else State.Connecting
-                delay(backoffMs(attempt++))
+                gate.backoff()
             } catch (e: IOException) {
                 needsReconnectedSignal = true
                 _state.value = if (everConnected) State.Reconnecting else State.Connecting
-                delay(backoffMs(attempt++))
+                gate.backoff()
             }
         }
     }
@@ -245,7 +288,7 @@ public class WorkspaceConnection(
     private suspend fun onAttached(firstAttach: CompletableDeferred<Unit>) {
         val wasConnected = everConnected
         everConnected = true
-        attempt = 0
+        gate.reset()
         _state.value = State.Connected
         if (!wasConnected) {
             firstAttach.complete(Unit)

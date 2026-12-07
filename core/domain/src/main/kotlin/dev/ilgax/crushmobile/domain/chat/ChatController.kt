@@ -23,6 +23,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
+import dev.ilgax.crushmobile.api.CrushApiException
+import dev.ilgax.crushmobile.domain.offline.ChatOutbox
+import dev.ilgax.crushmobile.domain.offline.Debouncer
+import dev.ilgax.crushmobile.domain.offline.TranscriptSnapshot
 import java.util.UUID
 
 /**
@@ -35,6 +39,9 @@ public class ChatController internal constructor(
     public val sessionId: String,
     private val scope: CoroutineScope,
     private val workspaceModes: dev.ilgax.crushmobile.domain.workspace.WorkspaceModes,
+    private val outbox: ChatOutbox? = null,
+    /** Saves the transcript for offline use (D58); called debounced, never per streaming token. */
+    private val saveSnapshot: (suspend (TranscriptSnapshot) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow(ChatState(sessionId))
 
@@ -43,14 +50,31 @@ public class ChatController internal constructor(
     public val state: StateFlow<ChatState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var outboxJob: Job? = null
+    private val snapshotDebounce = Debouncer(scope, SNAPSHOT_DEBOUNCE_MS)
+
+    /** Writes the transcript a moment after the last trigger; only a loaded transcript is worth keeping. */
+    private fun scheduleSnapshot() {
+        val save = saveSnapshot ?: return
+        snapshotDebounce.submit {
+            val s = _state.value
+            if (s.loaded) runCatching { save(TranscriptSnapshot(sessionId, s.messages, s.nested, System.currentTimeMillis())) }
+        }
+    }
 
     internal fun start() {
+        outbox?.let { box ->
+            outboxJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                box.store.items.collect { _ -> _state.update { it.copy(outbox = box.items(sessionId)) } }
+            }
+        }
         job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             connection.events.collect { e ->
                 _state.update { ChatReducer.reduce(it, e) }
                 if (e is CrushEvent.Reconnected) runCatching { load() }
                 // A turn ending or a session change moves the server's queue: look again (D52).
                 if (e is CrushEvent.RunCompleted && e.run.sessionId == sessionId) {
+                    scheduleSnapshot()
                     if (ChatReducer.planHandoffDue(_state.value, e.run, workspaceModes.state.value.input)) {
                         _state.update { it.copy(planReady = true, planCardOpen = true) }
                     }
@@ -65,7 +89,7 @@ public class ChatController internal constructor(
     }
 
     /** Stops following the session. */
-    public fun stop() { job?.cancel() }
+    public fun stop() { job?.cancel(); outboxJob?.cancel() }
 
     public fun reportWarning(text: String) { _state.update { it.copy(error = text) } }
 
@@ -90,6 +114,7 @@ public class ChatController internal constructor(
             loadNested(msgs)
             refreshFiles()
             refreshJobs()
+            scheduleSnapshot()
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -171,6 +196,13 @@ public class ChatController internal constructor(
     private fun send(prompt: String, attachments: List<PendingAttachment>, hidden: Boolean) {
         val text = prompt.trim()
         if (!AttachmentRules.canSend(text, attachments)) return
+        val runId = UUID.randomUUID().toString()
+        val box = outbox
+        // Not connected, or earlier prompts of this session are still waiting: file it behind them (D58).
+        if (box != null && (connection.state.value != WorkspaceConnection.State.Connected || box.hasItems(sessionId))) {
+            scope.launch { enqueue(box, text, attachments, hidden, runId) }
+            return
+        }
         queueGen++
         var pendingId: Long? = null
         _state.update { cur ->
@@ -179,17 +211,42 @@ public class ChatController internal constructor(
         }
         scope.launch {
             try {
-                connection.withWorkspace { api.sendPrompt(it, sessionId, UUID.randomUUID().toString(), text, attachments.map { a -> a.toWire() }, hidden) }
+                connection.withWorkspace { api.sendPrompt(it, sessionId, runId, text, attachments.map { a -> a.toWire() }, hidden) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
-                _state.update { it.copy(busy = if (pendingId != null) it.busy else false, error = e.message ?: "Could not send the prompt") }
+                // A transport failure (not an answer from the server) keeps the prompt in the outbox, same run id.
+                val transport = e !is CrushApiException
+                _state.update { it.copy(busy = if (pendingId != null) it.busy else false, error = if (transport && box != null) it.error else e.message ?: "Could not send the prompt") }
+                if (transport && box != null) enqueue(box, text, attachments, hidden, runId)
             } finally {
                 pendingId?.let { id -> _state.update { it.copy(queue = it.queue.settled(id)) } }
                 queueGen++
             }
             refreshQueue()
         }
+    }
+
+    private suspend fun enqueue(box: ChatOutbox, text: String, attachments: List<PendingAttachment>, hidden: Boolean, runId: String) {
+        try {
+            box.add(sessionId, text, attachments, hidden, runId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            _state.update { it.copy(error = e.message ?: "Could not keep the prompt") }
+        }
+    }
+
+    /** Cancel (×) on a waiting or failed prompt. */
+    public fun cancelOutbox(id: String) {
+        val box = outbox ?: return
+        scope.launch { runCatching { box.store.remove(id) } }
+    }
+
+    /** Retry on a failed prompt: it is sent again once the connection is up. */
+    public fun retryOutbox(id: String) {
+        val box = outbox ?: return
+        scope.launch { runCatching { box.store.retry(id) } }
     }
 
     /** Cancels the current run. */
@@ -344,6 +401,7 @@ public class ChatController internal constructor(
         val NESTING_TOOLS = setOf("agent", "agent_dispatch", "agentic_fetch")
         const val HISTORY_LIMIT = 200
         const val NOTICE_MS = 6_000L
+        const val SNAPSHOT_DEBOUNCE_MS = 1_500L
 
         fun modelOf(a: AgentSession): ModelInfo? = modelInfo(a.model, a.modelCfg)
 

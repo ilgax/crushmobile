@@ -101,6 +101,7 @@ internal fun Composer(
     modes: dev.ilgax.crushmobile.domain.chat.ModeState,
     onMode: (dev.ilgax.crushmobile.domain.workspace.ModeAction) -> Unit,
     slash: SlashHost,
+    drafts: dev.ilgax.crushmobile.domain.offline.SessionDrafts? = null,
     pills: @Composable () -> Unit = {},
 ) {
     var text by rememberSaveable { mutableStateOf("") }
@@ -128,6 +129,25 @@ internal fun Composer(
                 }
             }
         }
+    }
+    // The draft of this session (D58): restored once, then saved 500 ms after the last change and when leaving.
+    var restored by remember { mutableStateOf(drafts == null) }
+    LaunchedEffect(drafts) {
+        val d = drafts?.load()
+        if (d != null && text.isEmpty() && attachments.isEmpty()) {
+            text = d.text
+            d.attachments.forEach { attachments += PendingAttachment(++nextId, it.name, it.mimeType, it.bytes) }
+        }
+        restored = true
+    }
+    val latestDraft = androidx.compose.runtime.rememberUpdatedState(Triple(restored, text, attachments.toList()))
+    LaunchedEffect(drafts, restored, text, attachments.map { it.id }) {
+        if (drafts == null || !restored) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        drafts.save(text, attachments.toList())
+    }
+    androidx.compose.runtime.DisposableEffect(drafts) {
+        onDispose { latestDraft.value.let { (ok, t, a) -> if (ok) drafts?.save(t, a) } }
     }
     val supportsImages = state.model?.vision == true
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { addUris(it) }
@@ -184,6 +204,7 @@ internal fun Composer(
         onSend(t, attachments.toList())
         text = ""
         attachments.clear()
+        drafts?.clear()
     }
 
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {

@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ilgax.crushmobile.api.ConfigPath
 import dev.ilgax.crushmobile.domain.settings.ConfigSchema
 import dev.ilgax.crushmobile.domain.settings.Restart
@@ -79,6 +80,13 @@ fun rememberChoices(session: dev.ilgax.crushmobile.domain.workspace.WorkspaceSes
     val fromCfg = cfg.flatMap { (id, p) -> parseModels(id, p.str("name").ifBlank { id }, (p as? JsonObject)?.get("models")) }
     return (known + fromCfg).distinctBy { it.provider to it.id }
 }
+
+/** Crush's recent models of [type] (`large` or `small`, D59) that are still offered, most recent first. */
+@Composable
+fun rememberRecentChoices(config: JsonElement?, type: String, choices: List<ModelChoice>): List<ModelChoice> =
+    remember(config, type, choices) {
+        dev.ilgax.crushmobile.domain.settings.RecentModels.of(config, type).mapNotNull { (p, m) -> choices.firstOrNull { it.provider == p && it.id == m } }
+    }
 
 private fun JsonObject?.orEmpty(): JsonObject = this ?: JsonObject(emptyMap())
 
@@ -147,7 +155,8 @@ private fun ModelCard(type: String, title: String, choices: List<ModelChoice>, e
             }
         }
     }
-    if (picking) ModelPickerDialog(choices, onDismiss = { picking = false }) { m ->
+    val config by env.session.config.collectAsStateWithLifecycle()
+    if (picking) ModelPickerDialog(choices, rememberRecentChoices(config, type, choices), onDismiss = { picking = false }) { m ->
         picking = false
         // Same as the TUI's model dialog: provider, model and that model's default reasoning effort.
         apply(JsonObject(buildMap {
@@ -158,9 +167,11 @@ private fun ModelCard(type: String, title: String, choices: List<ModelChoice>, e
 }
 
 @Composable
-fun ModelPickerDialog(choices: List<ModelChoice>, onDismiss: () -> Unit, onPick: (ModelChoice) -> Unit) {
+fun ModelPickerDialog(choices: List<ModelChoice>, recent: List<ModelChoice> = emptyList(), onDismiss: () -> Unit, onPick: (ModelChoice) -> Unit) {
     var q by remember { mutableStateOf("") }
-    val shown = choices.filter { q.isBlank() || it.name.contains(q, true) || it.id.contains(q, true) || it.providerName.contains(q, true) }
+    fun match(it: ModelChoice) = q.isBlank() || it.name.contains(q, true) || it.id.contains(q, true) || it.providerName.contains(q, true)
+    val shown = choices.filter(::match)
+    val shownRecent = recent.filter(::match)
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("Choose a model") },
         text = {
@@ -168,17 +179,25 @@ fun ModelPickerDialog(choices: List<ModelChoice>, onDismiss: () -> Unit, onPick:
                 OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search") })
                 if (choices.isEmpty()) Text("No models", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(shown, key = { it.provider + "/" + it.id }) { m ->
-                        Column(Modifier.fillMaxWidth().clickable { onPick(m) }.padding(vertical = 8.dp)) {
-                            Text(m.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(m.providerName + " · " + m.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    if (shownRecent.isNotEmpty()) {
+                        item(key = "recent-header") { GroupHeader("Recent") }
+                        items(shownRecent, key = { "r:" + it.provider + "/" + it.id }) { m -> ModelRow(m, onPick) }
+                        item(key = "all-header") { GroupHeader("All") }
                     }
+                    items(shown, key = { it.provider + "/" + it.id }) { m -> ModelRow(m, onPick) }
                 }
             }
         },
         confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun ModelRow(m: ModelChoice, onPick: (ModelChoice) -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable { onPick(m) }.padding(vertical = 8.dp)) {
+        Text(m.name, style = MaterialTheme.typography.bodyLarge)
+        Text(m.providerName + " · " + m.id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable

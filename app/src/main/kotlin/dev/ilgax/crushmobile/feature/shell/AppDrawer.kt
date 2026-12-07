@@ -72,7 +72,7 @@ import dev.ilgax.crushmobile.ui.theme.crush
 
 /** Connections -> workspaces -> sessions, new session and settings (D27). */
 @Composable
-fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
+fun AppDrawer(vm: AppViewModel, drawerOpen: Boolean, closeDrawer: () -> Unit) {
     val profiles by vm.profiles.collectAsStateWithLifecycle()
     val selected by vm.selectedProfileId.collectAsStateWithLifecycle()
     val live by vm.liveConnections.collectAsStateWithLifecycle()
@@ -114,9 +114,11 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
                 items(profiles, key = { it.id }) { p ->
                     val conn = live[p.id]
                     val state = conn?.state?.collectAsStateWithLifecycle()?.value ?: ConnectionState.Disconnected
+                    val online by vm.online.collectAsStateWithLifecycle()
+                    val reconnecting = conn?.reconnecting?.collectAsStateWithLifecycle()?.value ?: false
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
                     ConnectionRow(
-                        p, state, selected = p.id == selected,
+                        p, state, selected = p.id == selected, online = online, reconnecting = reconnecting,
                         onClick = { vm.selectProfile(p.id); closeDrawer() },
                         onEdit = { vm.navigate(Screen.EditConnection(p.id)); closeDrawer() },
                         onTermuxSetup = { vm.navigate(Screen.TermuxSetup); closeDrawer() },
@@ -131,7 +133,7 @@ fun AppDrawer(vm: AppViewModel, closeDrawer: () -> Unit) {
                                 p, workspace, vm, closeDrawer, onOpenFolder = { openFolderDialog = true },
                             )
                             val open = workspace as? WorkspaceUi.Open
-                            if (open != null) SessionList(open, sessionId, vm, closeDrawer, picked) { picked = it }
+                            if (open != null) SessionList(open, sessionId, vm, drawerOpen, closeDrawer, picked) { picked = it }
                         }
                     }
                 }
@@ -206,6 +208,8 @@ private fun ConnectionRow(
     p: ConnectionProfile,
     state: ConnectionState,
     selected: Boolean,
+    online: Boolean,
+    reconnecting: Boolean,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onTermuxSetup: () -> Unit,
@@ -215,7 +219,11 @@ private fun ConnectionRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val (label, color) = when (state) {
-        is ConnectionState.Connected -> "connected" to MaterialTheme.crush.success
+        is ConnectionState.Connected -> when {
+            !online -> "offline" to MaterialTheme.colorScheme.outline
+            reconnecting -> "reconnecting" to MaterialTheme.crush.warning
+            else -> "connected" to MaterialTheme.crush.success
+        }
         is ConnectionState.Connecting -> "connecting" to MaterialTheme.crush.warning
         is ConnectionState.Failed -> "offline" to MaterialTheme.colorScheme.error
         ConnectionState.Disconnected -> "offline" to MaterialTheme.colorScheme.outline
@@ -238,7 +246,7 @@ private fun ConnectionRow(
                 style = MonoLabel.copy(letterSpacing = 0.sp, fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            StatusChip(label, color, Modifier.padding(top = 4.dp), pulsing = state is ConnectionState.Connecting)
+            StatusChip(label, color, Modifier.padding(top = 4.dp), pulsing = state is ConnectionState.Connecting || (state is ConnectionState.Connected && online && reconnecting))
         }
         IconButton(onClick = { menu = true }) {
             Icon(Icons.Filled.MoreVert, "More")
@@ -291,8 +299,16 @@ private fun WorkspaceList(p: ConnectionProfile, workspace: WorkspaceUi?, vm: App
 }
 
 @Composable
-private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppViewModel, closeDrawer: () -> Unit, picked: Set<String>, setPicked: (Set<String>) -> Unit) {
+private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppViewModel, drawerOpen: Boolean, closeDrawer: () -> Unit, picked: Set<String>, setPicked: (Set<String>) -> Unit) {
     val sessions by open.session.sessions.collectAsStateWithLifecycle()
+    val status by open.session.status.collectAsStateWithLifecycle()
+    // Prompts and busy flags of other sessions are not pushed (D59): look again while the drawer is open.
+    LaunchedEffect(open.session, drawerOpen) {
+        while (drawerOpen) {
+            runCatching { open.session.refreshSessions() }
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
     SettingsGroup("Sessions", Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         var confirm by remember { mutableStateOf<Session?>(null) }
         // Filter by title, fuzzy like Crush's session picker (D54).
@@ -309,7 +325,7 @@ private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppView
             Text("No matches", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         shown.forEachIndexed { i, s -> if (i > 0) GroupDivider(16.dp); SessionRow(
-            s, s.id == selectedId, picked = if (picked.isEmpty()) null else s.id in picked,
+            s, status.dot(s.id), s.id == selectedId, picked = if (picked.isEmpty()) null else s.id in picked,
             onClick = { if (picked.isEmpty()) { vm.selectSession(s.id); closeDrawer() } else setPicked(if (s.id in picked) picked - s.id else picked + s.id) },
             onLongClick = { setPicked(if (s.id in picked) picked - s.id else picked + s.id) }, onSettings = { vm.openSessionSettings(s.id); closeDrawer() }, onDelete = { confirm = s }) }
         confirm?.let { s ->
@@ -328,7 +344,7 @@ private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppView
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun SessionRow(
-    s: Session, selected: Boolean, picked: Boolean?, onClick: () -> Unit, onLongClick: () -> Unit, onSettings: () -> Unit, onDelete: () -> Unit,
+    s: Session, dot: dev.ilgax.crushmobile.domain.session.SessionDot?, selected: Boolean, picked: Boolean?, onClick: () -> Unit, onLongClick: () -> Unit, onSettings: () -> Unit, onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -340,7 +356,7 @@ private fun SessionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (picked != null) { androidx.compose.material3.Checkbox(picked, null, Modifier.size(24.dp)); Spacer(Modifier.width(10.dp)) }
-        if (s.isBusy) { StatusDot(MaterialTheme.crush.busy, modifier = Modifier.pulse(true)); Spacer(Modifier.width(10.dp)) }
+        if (dot != null) { SessionDotView(dot); Spacer(Modifier.width(10.dp)) }
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             Text(s.title.ifBlank { "New session" }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             relativeTime(s.updatedAt)?.let {

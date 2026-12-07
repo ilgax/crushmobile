@@ -77,6 +77,13 @@ class ChatReducerTest {
     }
 
     @Test
+    fun `a session event without the busy flag keeps a running session busy`() {
+        val busy = s0.copy(busy = true)
+        val s = ChatReducer.reduce(busy, CrushEvent.SessionChanged(EventAction.Updated, Session(id = "s1", title = "renamed")))
+        assertTrue(s.busy); assertEquals("renamed", s.session?.title)
+    }
+
+    @Test
     fun `items pair tool calls with their results and hide tool messages`() {
         val call = ToolCall(id = "t1", name = "bash", input = """{"command":"ls -la","description":"List files"}""", finished = true)
         val msgs = listOf(

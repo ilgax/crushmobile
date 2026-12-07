@@ -3,7 +3,16 @@ package dev.ilgax.crushmobile.domain.connection
 import dev.ilgax.crushmobile.api.AgentInit
 import dev.ilgax.crushmobile.api.CrushApi
 import dev.ilgax.crushmobile.api.CrushEvents
+import dev.ilgax.crushmobile.api.NetworkAction
+import dev.ilgax.crushmobile.api.NetworkMonitor
 import dev.ilgax.crushmobile.api.WorkspaceConnection
+import dev.ilgax.crushmobile.domain.offline.DraftStore
+import dev.ilgax.crushmobile.domain.offline.OutboxStore
+import dev.ilgax.crushmobile.domain.offline.SnapshotStore
+import dev.ilgax.crushmobile.domain.session.SeenStore
+import dev.ilgax.crushmobile.domain.workspace.OfflineBinding
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.launch
 import dev.ilgax.crushmobile.api.model.VersionInfo
 import dev.ilgax.crushmobile.domain.profile.AppKey
 import dev.ilgax.crushmobile.domain.profile.AuthKind
@@ -28,6 +37,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -51,6 +61,12 @@ public class ConnectionDeps(
     /** Extra environment for a server the connection starts (tests only). */
     public val serverEnv: Map<String, String> = emptyMap(),
     public val hostKeyPromptTimeoutMs: Long = 120_000,
+    /** The device's network (D58): offline pauses reconnecting, a change reconnects at once. */
+    public val network: NetworkMonitor = NetworkMonitor.None,
+    public val outbox: OutboxStore? = null,
+    public val drafts: DraftStore? = null,
+    public val snapshots: SnapshotStore? = null,
+    public val seen: SeenStore? = null,
 )
 
 /**
@@ -70,6 +86,44 @@ public class ServerConnection(
     private var apiOrNull: CrushApi? = null
     private var eventsOrNull: CrushEvents? = null
     private val workspaces = mutableListOf<WorkspaceSession>()
+
+    private val _reconnecting = MutableStateFlow<Set<String>>(emptySet())
+
+    /** True while an open workspace has lost its event stream and is trying to get it back. */
+    public val reconnecting: StateFlow<Boolean> = MutableStateFlow(false).also { out ->
+        scope.launch { _reconnecting.collect { out.value = it.isNotEmpty() } }
+    }.asStateFlow()
+
+    @Volatile private var lastDropNanos = 0L
+
+    /** Drops the SSH session once per network change however many workspaces notice it (their sockets are dead). */
+    private fun dropSessionForNetworkChange() {
+        synchronized(this) {
+            val now = System.nanoTime()
+            if (now - lastDropNanos < 3_000_000_000L) return
+            lastDropNanos = now
+        }
+        transportOrNull?.dropSession()
+    }
+
+    /**
+     * Quick liveness check for when the app returns to the foreground: a `health` call that must answer in a few seconds.
+     * When it does not, the SSH session is dropped and every workspace reconnects at once.
+     */
+    public suspend fun checkAlive(timeoutMs: Long = 4_000) {
+        if (_state.value !is ConnectionState.Connected) return
+        val api = apiOrNull ?: return
+        val ok = try {
+            withTimeoutOrNull(timeoutMs) { api.health(); true } ?: false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            false
+        }
+        if (ok) return
+        withContext(Dispatchers.IO) { transportOrNull?.dropSession() }
+        synchronized(workspaces) { workspaces.toList() }.forEach { it.connection.forceReconnect() }
+    }
 
     /** Absolute socket path on the server once connected. */
     @Volatile public var socketPath: String? = null
@@ -190,6 +244,8 @@ public class ServerConnection(
         val conn = WorkspaceConnection(
             api, checkNotNull(eventsOrNull) { "not connected" }, path, scope,
             permissionMode = permissionMode, agentInit = AgentInit.Interactive,
+            network = deps.network,
+            onNetworkAction = { if (it == NetworkAction.DropAndReconnect) withContext(Dispatchers.IO) { dropSessionForNetworkChange() } },
         )
         val socket = checkNotNull(socketPath) { "not connected" }
         val session = WorkspaceSession(conn, api, scope, files = { ws ->
@@ -198,7 +254,7 @@ public class ServerConnection(
         }, commandFiles = { ws ->
             val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
             SshCommandFileSource(launcher, socket) { ws.workspace.value?.dataDir to ws.path }
-        })
+        }, offline = OfflineBinding(profile.id, deps.outbox, deps.drafts, deps.snapshots, deps.seen))
         // Subscribe to events before the stream attaches: the flow has no replay.
         session.start()
         try {
@@ -209,6 +265,13 @@ public class ServerConnection(
         }
         session.afterOpen()
         synchronized(workspaces) { workspaces += session }
+        // Track "reconnecting" for the connection indicator until the workspace is closed.
+        scope.launch {
+            conn.state.takeWhile { it != WorkspaceConnection.State.Closed }.collect { st ->
+                _reconnecting.update { if (st == WorkspaceConnection.State.Reconnecting) it + path else it - path }
+            }
+            _reconnecting.update { it - path }
+        }
         return session
     }
 

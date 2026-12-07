@@ -107,8 +107,8 @@ fun ChatScreen(
                     onPrimary = { scope.launch { chat.load() } },
                 )
                 !state.loaded -> LoadingState("Loading messages")
-                items.isEmpty() -> EmptyState(Icons.Filled.Add, "Ask Crush anything")
-                else -> MessageList(items, streaming = state.busy)
+                items.isEmpty() && state.outbox.isEmpty() -> EmptyState(Icons.Filled.Add, "Ask Crush anything")
+                else -> MessageList(items, streaming = state.busy, outbox = state.outbox, onCancelOutbox = chat::cancelOutbox, onRetryOutbox = chat::retryOutbox)
             }
         }
         state.error?.let {
@@ -129,8 +129,10 @@ fun ChatScreen(
                 )
             }
         }
+        val drafts = remember(workspace, chat.sessionId) { workspace.drafts(chat.sessionId) }
+        androidx.compose.runtime.key(chat.sessionId) {
         Composer(
-            state = state, enabled = agentError == null,
+            state = state, enabled = agentError == null, drafts = drafts,
             model = state.model?.let { listOfNotNull(it.name, it.provider).joinToString(" · ") },
             cost = state.session?.cost?.takeIf { it > 0 },
             onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue, onWarn = chat::reportWarning,
@@ -149,6 +151,7 @@ fun ChatScreen(
                 }
             },
         )
+        }
     }
 
         // A sub-agent's own transcript, pushed over the chat; Back pops (D53).
@@ -165,15 +168,20 @@ fun ChatScreen(
 }
 
 @Composable
-private fun MessageList(items: List<ChatItem>, streaming: Boolean) {
+internal fun MessageList(
+    items: List<ChatItem>, streaming: Boolean,
+    outbox: List<dev.ilgax.crushmobile.domain.offline.OutboxItem> = emptyList(),
+    onCancelOutbox: (String) -> Unit = {}, onRetryOutbox: (String) -> Unit = {},
+) {
     val listState = rememberLazyListState()
     // Follow the stream unless the reader scrolled up.
     val atBottom by remember { derivedStateOf { !listState.canScrollForward } }
     var lastCount by remember { mutableStateOf(0) }
-    LaunchedEffect(items.size) {
-        if (items.size != lastCount) {
-            listState.scrollToItem(items.lastIndex.coerceAtLeast(0), scrollOffset = Int.MAX_VALUE / 2)
-            lastCount = items.size
+    val total = items.size + outbox.size
+    LaunchedEffect(total) {
+        if (total != lastCount) {
+            listState.scrollToItem((total - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE / 2)
+            lastCount = total
         }
     }
     LaunchedEffect(items.lastOrNull()) {
@@ -191,6 +199,7 @@ private fun MessageList(items: List<ChatItem>, streaming: Boolean) {
                 is ChatItem.Report -> ReportCard(item)
             }
         }
+        items(outbox, key = { "outbox-" + it.id }) { o -> OutboxBubble(o, onCancel = { onCancelOutbox(o.id) }, onRetry = { onRetryOutbox(o.id) }) }
     }
 }
 
