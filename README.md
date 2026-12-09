@@ -2,45 +2,35 @@
 
 > An unofficial Android client for Charm's Crush. Not affiliated with or endorsed by Charm.
 
-Native Android client for [Crush](https://github.com/charmbracelet/crush) (pinned to **v0.105.0**, see `docs/DESIGN.md`).
-Phase 0 contains the protocol and transport layers plus an empty app skeleton.
+A native Android app for [Crush](https://github.com/charmbracelet/crush). It talks to `crush server` over SSH, either on another machine or locally through Termux, and gives you Crush's sessions, agent and settings on your device.
 
-## Layout
+## Features
 
-| Path | What |
-| --- | --- |
-| `core/api` | Pure Kotlin/JVM. `CrushApi` (OkHttp REST), `CrushEvents` (okhttp-sse) decoded into `CrushEvent`, `WorkspaceConnection` (client lifecycle: `client_id`, SSE attach, reconnect + `Reconnected` signal, workspace re-open when the server reports the workspace missing, `DELETE /v1/clients/{id}`). `model/Proto.kt` is **generated**; `model/ContentPart.kt` is the hand-written message-part union. |
-| `core/transport` | Pure Kotlin/JVM. `CrushTransport` -> `OkHttpClient`. `SshTransport` (JSch, one shared session, one `direct-streamlocal@openssh.com` channel per HTTP connection, wrapped as a `java.net.Socket`; no local port-forward; also `openExec` / `openSftp`), `UnixSocketTransport` (JVM tests only: needs the Java 16+ unix-domain-socket API, which minSdk 29 does not guarantee), `PasswordProvider` (password login as a fallback after the key), `HostKeyVerifier` (strict, trust-on-first-use with prompt, accept-any for tests), `SshIdentity`. |
-| `app` | Android skeleton (Compose, Hilt, one empty screen). Only included when an Android SDK is found (`local.properties` `sdk.dir` or `ANDROID_HOME`); skip with `-PskipApp=true`. |
-| `tools/protogen` | Go program that generates `Proto.kt` from a Crush checkout's `internal/proto` (D20). |
+- **Connections**: any SSH host running Crush, or a local Termux setup the app installs and keeps up to date.
+- **Chat**: sessions, streaming replies, tool cards, diffs, sub-agents, attachments, modes, plan handoff, slash and custom commands, prompt queue and history.
+- **Prompts**: permission requests, questions, and password or passphrase prompts from commands the agent runs.
+- **Settings**: Crush's own config per scope, models and providers, MCP, LSP, skills, and Hyper sign-in.
+- **Terminal**: a shell tab on the same connection.
+- **Offline**: drafts, queued prompts that send on reconnect, and the last state of each session.
+- **Shizuku** (optional): a Crush skill that lets the agent run device commands through `rish`.
 
-## Build and test
+## Requirements
 
-Requires JDK 21 (Gradle toolchain), and for the integration tests a Crush v0.105.0 binary and OpenSSH `sshd`.
+- Android 10 or later.
+- Crush v0.105.0 on the machine you connect to. The Termux setup installs it for you.
 
-```sh
-./gradlew :core:api:test :core:transport:test      # JVM modules
-./gradlew :app:assembleDebug                       # needs the Android SDK (platform 37.1)
-```
+## Building
 
-Integration tests locate the server binary via `-PcrushBin=/path/to/crush`, else `$CRUSH_BIN`;
-**without a binary they skip** (JUnit assumptions). Build the pinned binary with
-`git clone --depth 1 -b v0.105.0 https://github.com/charmbracelet/crush && cd crush && CGO_ENABLED=0 go build -o /path/to/crush .` SSH tests need `/usr/sbin/sshd` and
-`ssh-keygen`; they create `/run/sshd` if missing and skip when that is not possible. The tests start throw-away
-servers (temp `HOME`, unix socket, sshd on a free loopback port) and kill them on teardown. The mock-LLM tests
-configure Crush through `crushrc` (`provider add ... --type completions`, `model large/small`).
-
-Maven Central occasionally answers HTTP 429; just re-run.
-
-Go generator tests: `cd tools/protogen && go test ./...`.
-
-## Regenerating the models
+Needs JDK 21 and the Android SDK (platform 37.1).
 
 ```sh
-tools/protogen/gen.sh /path/to/crush-source v0.105.0   # tag is recorded in the file header
+./gradlew :app:assembleDebug
+./gradlew test
 ```
 
-This rewrites `core/api/src/main/kotlin/dev/ilgax/crushmobile/api/model/Proto.kt`; review the diff, then adapt
-`CrushEvent` / `ContentPart.kt` by hand if the wire format changed. Mapping rules and the field overrides for
-custom-JSON types (`Message.parts`) are documented in `tools/protogen/generate.go`. Bumping the pinned Crush
-tag also means updating `core/api/src/test/resources/openapi-v0.105.0.json` (route coverage test).
+Integration tests need a Crush v0.105.0 binary (`-PcrushBin=/path/to/crush`) and OpenSSH `sshd`; without them they're skipped.
+
+## More
+
+- [`docs/DESIGN.md`](docs/DESIGN.md): design and decisions.
+- [`tools/protogen`](tools/protogen): generates the API models from Crush's source when the pinned version changes.
