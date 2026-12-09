@@ -28,12 +28,12 @@ public interface SecretStore {
     public suspend fun profilesWithPassword(): Set<String>
 }
 
-/** The app's own SSH key (D29): ECDSA P-256 in the Android Keystore. */
+/** The app's own SSH key (D29): Ed25519 (ECDSA P-256 on older devices) in the Android Keystore. */
 public interface AppKey {
     /** Creates the key on first use. */
     public fun identity(): SshIdentity
 
-    /** `ecdsa-sha2-nistp256 AAAA... crush-mobile`, ready for `authorized_keys`. */
+    /** `ssh-ed25519 AAAA... crush-mobile` (or `ecdsa-sha2-nistp256 ...`), ready for `authorized_keys`. */
     public fun publicKeyOpenSsh(): String
 
     /** `SHA256:...` */

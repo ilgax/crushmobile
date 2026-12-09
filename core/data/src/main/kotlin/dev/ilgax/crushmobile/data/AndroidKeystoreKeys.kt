@@ -1,14 +1,17 @@
 package dev.ilgax.crushmobile.data
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import dev.ilgax.crushmobile.domain.profile.AppKey
 import dev.ilgax.crushmobile.transport.CustomIdentity
 import dev.ilgax.crushmobile.transport.EcdsaIdentity
+import dev.ilgax.crushmobile.transport.Ed25519Identity
 import dev.ilgax.crushmobile.transport.SshIdentity
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.PublicKey
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import javax.crypto.KeyGenerator
@@ -40,38 +43,59 @@ public object AndroidKeystoreKeys {
 }
 
 /**
- * The app's SSH key (D29): ECDSA P-256 generated inside the Keystore (hardware backed where the
- * device has it). Only signing is possible; the private key cannot be read out.
+ * The app's SSH key (D29, amended by D60): Ed25519 generated inside the Keystore where the device
+ * supports it (Android 13+, KeyMint v2), otherwise ECDSA P-256 (hardware backed where the device
+ * has it). An existing key under the alias is kept as is. Only signing is possible; the private
+ * key cannot be read out.
  */
 public class KeystoreAppKey(private val alias: String = "crush-mobile-ssh", private val comment: String = "crush-mobile") : AppKey {
     private val ks get() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     private fun ensure() {
         if (ks.containsAlias(alias)) return
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                generate(KeyProperties.DIGEST_NONE, "ed25519")
+                return
+            } catch (_: Exception) {
+                // Keystore without Ed25519 (KeyMint < v2): drop any partial entry, fall back to P-256
+                runCatching { ks.deleteEntry(alias) }
+            }
+        }
+        generate(KeyProperties.DIGEST_SHA256, "secp256r1")
+    }
+
+    private fun generate(digest: String, curve: String) {
         val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
         gen.initialize(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setAlgorithmParameterSpec(ECGenParameterSpec(curve))
+                .setDigests(digest)
                 .build(),
         )
         gen.generateKeyPair()
     }
 
-    private fun publicKey(): ECPublicKey {
+    private fun publicKey(): PublicKey {
         ensure()
-        return ks.getCertificate(alias).publicKey as ECPublicKey
+        return ks.getCertificate(alias).publicKey
     }
 
     override fun identity(): SshIdentity {
-        ensure()
+        val pub = publicKey()
         val priv = ks.getKey(alias, null) as PrivateKey
-        return CustomIdentity(EcdsaIdentity(comment, priv, publicKey()))
+        return CustomIdentity(
+            if (pub is ECPublicKey) EcdsaIdentity(comment, priv, pub) else Ed25519Identity(comment, priv, pub),
+        )
     }
 
-    override fun publicKeyOpenSsh(): String = EcdsaIdentity.openSshPublicKey(publicKey(), comment)
+    override fun publicKeyOpenSsh(): String = publicKey().let {
+        if (it is ECPublicKey) EcdsaIdentity.openSshPublicKey(it, comment) else Ed25519Identity.openSshPublicKey(it, comment)
+    }
 
-    override fun fingerprint(): String = EcdsaIdentity.fingerprint(publicKey())
+    override fun fingerprint(): String = publicKey().let {
+        if (it is ECPublicKey) EcdsaIdentity.fingerprint(it) else Ed25519Identity.fingerprint(it)
+    }
 
     override fun regenerate() {
         ks.deleteEntry(alias)
