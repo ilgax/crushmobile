@@ -3,8 +3,8 @@ package dev.ilgax.crushmobile.domain.connection
 import dev.ilgax.crushmobile.api.AgentInit
 import dev.ilgax.crushmobile.api.CrushApi
 import dev.ilgax.crushmobile.api.CrushEvents
-import dev.ilgax.crushmobile.api.NetworkAction
 import dev.ilgax.crushmobile.api.CrushVersion
+import dev.ilgax.crushmobile.api.NetworkAction
 import dev.ilgax.crushmobile.api.NetworkMonitor
 import dev.ilgax.crushmobile.api.WorkspaceConnection
 import dev.ilgax.crushmobile.domain.offline.DraftStore
