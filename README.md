@@ -4,6 +4,10 @@
 
 A native Android app for [Crush](https://github.com/charmbracelet/crush). It talks to `crush server` over SSH, either on another machine or locally through Termux, and gives you Crush's sessions, agent and settings on your device.
 
+## Install
+
+Download the APK from [GitHub Releases](../../releases): the latest release, or the `nightly` pre-release for the newest `master` build. Nightly and release builds share one signing key and application ID, so they install over each other.
+
 ## Features
 
 - **Connections**: any SSH host running Crush, or a local Termux setup the app installs and keeps up to date.

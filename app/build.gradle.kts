@@ -5,6 +5,23 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// versionCode = commit count so nightly and tagged builds (same applicationId) always increase.
+fun gitOutput(vararg args: String): String? = runCatching {
+    providers.exec { commandLine("git", *args) }.standardOutput.asText.get().trim().ifEmpty { null }
+}.getOrNull()
+
+// Nightly name: 0.<minor of the latest vX.Y.Z tag>.<commits since it>; 0.0.<count> before any tag.
+fun nightlyVersionName(): String {
+    val describe = gitOutput("describe", "--tags", "--match", "v[0-9]*.[0-9]*.[0-9]*", "--long")
+    val m = describe?.let { Regex("""^v\d+\.(\d+)\.\d+-(\d+)-g[0-9a-f]+$""").matchEntire(it) }
+    if (m != null) return "0.${m.groupValues[1]}.${m.groupValues[2]}"
+    return gitOutput("rev-list", "--count", "HEAD")?.let { "0.0.$it" } ?: "0.0.0"
+}
+
+val appVersionCode = (findProperty("versionCode") as String?)?.toInt()
+    ?: gitOutput("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
+val appVersionName = (findProperty("versionName") as String?) ?: nightlyVersionName()
+
 android {
     namespace = "dev.ilgax.crushmobile"
     compileSdk {
@@ -15,13 +32,31 @@ android {
         applicationId = "dev.ilgax.crushmobile"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    // CI signs debug and release with one keystore (CRUSH_KEYSTORE, decoded from a repo secret) so
+    // nightly and release builds are the same app. Never committed. Without it: local debug key, unsigned release.
+    val ciKeystore = System.getenv("CRUSH_KEYSTORE")?.takeIf { it.isNotEmpty() }
+    if (ciKeystore != null) {
+        signingConfigs {
+            create("ci") {
+                storeFile = file(ciKeystore)
+                storePassword = System.getenv("CRUSH_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("CRUSH_KEY_ALIAS") ?: "crushmobile"
+                keyPassword = System.getenv("CRUSH_KEYSTORE_PASSWORD") ?: "android"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (ciKeystore != null) signingConfig = signingConfigs.getByName("ci")
+        }
         release {
             isMinifyEnabled = false
+            if (ciKeystore != null) signingConfig = signingConfigs.getByName("ci")
         }
     }
 
