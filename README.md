@@ -1,5 +1,7 @@
 # Crush Mobile
 
+> An unofficial Android client for Charm's Crush. Not affiliated with or endorsed by Charm.
+
 Native Android client for [Crush](https://github.com/charmbracelet/crush) (pinned to **v0.105.0**, see `docs/DESIGN.md`).
 Phase 0 contains the protocol and transport layers plus an empty app skeleton.
 
