@@ -17,7 +17,7 @@ A native Android app for [Crush](https://github.com/charmbracelet/crush). It tal
 ## Requirements
 
 - Android 10 or later.
-- Crush v0.105.0 on the machine you connect to. The Termux setup installs it for you.
+- The Crush version the app is pinned to (D16 in [`docs/DESIGN.md`](docs/DESIGN.md)) on the machine you connect to. The Termux setup installs it for you.
 
 ## Building
 
@@ -28,7 +28,7 @@ Needs JDK 21 and the Android SDK (platform 37.1).
 ./gradlew test
 ```
 
-Integration tests need a Crush v0.105.0 binary (`-PcrushBin=/path/to/crush`) and OpenSSH `sshd`; without them they're skipped.
+Integration tests need a Crush binary of the pinned version (`-PcrushBin=/path/to/crush`) and OpenSSH `sshd`; without them they're skipped.
 
 ## More
 
