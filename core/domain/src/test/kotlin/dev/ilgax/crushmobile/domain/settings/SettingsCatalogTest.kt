@@ -1,5 +1,6 @@
 package dev.ilgax.crushmobile.domain.settings
 
+import dev.ilgax.crushmobile.api.CrushVersion
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -13,7 +14,7 @@ import org.junit.jupiter.api.Test
 /** D39: the app covers every setting of Crush's config schema, and the generated descriptor is the schema. */
 class SettingsCatalogTest {
     private val schema: JsonObject = Json.parseToJsonElement(
-        javaClass.getResourceAsStream("/crush-config-schema-v0.105.0.json")!!.readBytes().decodeToString(),
+        javaClass.getResourceAsStream("/crush-config-schema.json")!!.readBytes().decodeToString(),
     ).jsonObject
     private val defs = schema["\$defs"]!!.jsonObject
 
@@ -52,7 +53,10 @@ class SettingsCatalogTest {
     @Test
     fun `generated descriptor is the committed schema`() {
         assertEquals(schemaPaths, ConfigSchema.fields.map { it.path })
-        assertEquals("v0.105.0", ConfigSchema.VERSION)
+        assertEquals(
+            "v${CrushVersion.VERSION}", ConfigSchema.VERSION,
+            "ConfigSchema.kt and the schema fixture were generated from another Crush tag than the pin; regenerate with tools/schemagen/gen.py",
+        )
     }
 
     @Test

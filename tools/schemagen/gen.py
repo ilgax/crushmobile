@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Regenerate core/domain/.../settings/ConfigSchema.kt from Crush's config JSON schema.
 
-Usage: tools/schemagen/gen.py <schema.json> [tag]   (tag defaults to v0.105.0)
+Usage: tools/schemagen/gen.py <schema.json> [tag]   (tag defaults to the `crush` pin in gradle/libs.versions.toml)
 
 Every leaf of the schema becomes one SchemaField. Path syntax: `*` is a map key
 (provider id, MCP name, ...), `[]` an array element. Free-form objects and arrays
 of scalars are leaves (they are edited as a key/value map or list).
 """
 import json
+import re
 import sys
 from pathlib import Path
 
 src = Path(sys.argv[1])
-tag = sys.argv[2] if len(sys.argv) > 2 else "v0.105.0"
+catalog = Path(__file__).resolve().parents[2] / "gradle" / "libs.versions.toml"
+pin = "v" + re.search(r'^crush\s*=\s*"(.*)"', catalog.read_text(), re.M).group(1)
+tag = sys.argv[2] if len(sys.argv) > 2 else pin
 schema = json.loads(src.read_text())
 defs = schema["$defs"]
 

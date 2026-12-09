@@ -9,7 +9,7 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 /**
- * A real `crush server` (v0.105.0) on a unix socket with a throw-away HOME.
+ * A real `crush server` on a unix socket with a throw-away HOME.
  * Skips the calling test when `CRUSH_BIN` is unset or not executable.
  * A hand-started server never idle-exits, so [close] kills it.
  */

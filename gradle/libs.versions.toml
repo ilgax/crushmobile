@@ -15,6 +15,8 @@ lifecycle = "2.11.1"
 datastore = "1.3.0"
 markdown = "0.46.0"
 termuxApp = "0.118.3"
+# The Crush release the app is pinned to (no leading v). Single source of truth: see CrushVersion.
+crush = "0.105.0"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }

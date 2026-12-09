@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test
 import java.net.InetAddress
 import java.net.InetSocketAddress
 
-/** Request shapes of the config routes, as `internal/client/config.go` (v0.105.0) sends them. */
+/** Request shapes of the config routes, as `internal/client/config.go` sends them. */
 class ProviderConfigRoutesTest {
     private val seen = mutableListOf<Pair<String, String>>()
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {

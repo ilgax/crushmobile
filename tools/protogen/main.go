@@ -1,7 +1,7 @@
 // Command protogen generates Kotlin data classes from the Go structs in a
 // Crush source checkout's internal/proto package (design decision D20).
 //
-// Usage: protogen -src <crush-src-dir> -out <Proto.kt> [-tag v0.105.0]
+// Usage: protogen -src <crush-src-dir> -out <Proto.kt> -tag <vX.Y.Z>
 package main
 
 import (
@@ -14,10 +14,10 @@ import (
 func main() {
 	src := flag.String("src", "", "Crush source checkout (contains internal/proto)")
 	out := flag.String("out", "", "output Kotlin file")
-	tag := flag.String("tag", "unknown", "Crush tag recorded in the generated header")
+	tag := flag.String("tag", "", "Crush tag recorded in the generated header")
 	pkg := flag.String("package", "dev.ilgax.crushmobile.api.model", "Kotlin package")
 	flag.Parse()
-	if *src == "" || *out == "" {
+	if *src == "" || *out == "" || *tag == "" {
 		flag.Usage()
 		os.Exit(2)
 	}

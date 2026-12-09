@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
-/** Talks to a real crush v0.105.0 over a unix socket (skipped without CRUSH_BIN). */
+/** Talks to a real crush over a unix socket (skipped without CRUSH_BIN). */
 class CrushIntegrationTest {
     private var server: TestCrushServer? = null
     private val scope = testScope()
@@ -41,7 +41,7 @@ class CrushIntegrationTest {
     fun `version and health`() = runBlocking {
         val s = newServer()
         val api = s.api()
-        assertEquals("v0.105.0", api.version().version)
+        assertEquals("v${CrushVersion.VERSION}", api.version().version)
         api.health()
     }
 
@@ -135,7 +135,7 @@ class CrushIntegrationTest {
         val api = s.api()
         val ws = api.createWorkspace(s.project.toString(), java.util.UUID.randomUUID().toString())
         val session = api.createSession(ws.id, "jobs")
-        // v0.105.0 answers a bare JSON number (not a list): 0 background shells.
+        // the pinned Crush answers a bare JSON number (not a list): 0 background shells.
         assertEquals(0, api.runningJobs(ws.id, session.id))
         // An LSP that is not configured/started is a 404 "LSP client not found": a NotFoundException,
         // not a workspace 404.
@@ -187,7 +187,7 @@ class CrushIntegrationTest {
         val s = newServer()
         val api = s.api()
         val ws = api.createWorkspace(s.project.toString(), java.util.UUID.randomUUID().toString())
-        // v0.105.0 answers an unknown session with 500 {"message":"sql: no rows in result set"}
+        // the pinned Crush answers an unknown session with 500 {"message":"sql: no rows in result set"}
         // (handleError has no mapping for it), so there is no 404 to type; it must at least not be
         // mistaken for a missing workspace.
         val ex = assertThrows<CrushApiException> { runBlocking { api.getSession(ws.id, "nope") } }

@@ -1,5 +1,6 @@
 package dev.ilgax.crushmobile.domain.termux
 
+import dev.ilgax.crushmobile.api.CrushVersion
 import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
 import dev.ilgax.crushmobile.transport.StoredHostKey
 
@@ -17,7 +18,7 @@ public object TermuxScripts {
     public const val TERMUX_BASH: String = "$TERMUX_PREFIX/bin/bash"
 
     /** The Crush release we install (D12, pinned like D16). */
-    public const val CRUSH_VERSION: String = "0.105.0"
+    public const val CRUSH_VERSION: String = CrushVersion.VERSION
     public const val RELEASE_BASE: String = "https://github.com/charmbracelet/crush/releases/download/v$CRUSH_VERSION"
     public const val CRUSH_ASSET: String = "crush_${CRUSH_VERSION}_Android_arm64.tar.gz"
 

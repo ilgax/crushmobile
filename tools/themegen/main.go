@@ -48,9 +48,13 @@ func argb(hex string) (string, error) {
 
 func main() {
 	out := flag.String("out", "", "output Kotlin file")
-	tag := flag.String("tag", "v0.105.0", "Crush tag, for the header")
+	tag := flag.String("tag", "", "Crush tag, for the header")
 	pkg := flag.String("pkg", "dev.ilgax.crushmobile.theme", "Kotlin package")
 	flag.Parse()
+	if *tag == "" {
+		fmt.Fprintln(os.Stderr, "themegen: -tag is required (tools/themegen/gen.sh passes the pin)")
+		os.Exit(2)
+	}
 
 	names := styles.BuiltinThemeNames()
 	sort.Strings(names)

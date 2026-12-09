@@ -17,7 +17,7 @@ import kotlinx.serialization.SerializationException
 /**
  * Payloads follow internal/server/events.go `wrapEvent` + internal/proto. The
  * session / message / run_complete / agent_event lines were captured from a
- * live v0.105.0 server (see MockLlmE2ETest); the rest are built from the Go
+ * live server (see MockLlmE2ETest); the rest are built from the Go
  * struct definitions.
  */
 class CrushEventDecoderTest {

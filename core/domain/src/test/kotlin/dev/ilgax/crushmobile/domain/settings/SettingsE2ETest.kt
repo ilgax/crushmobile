@@ -21,7 +21,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 
-/** Settings written and read back through a real crush v0.105.0 server, for both scopes (D40). Skipped without CRUSH_BIN. */
+/** Settings written and read back through a real crush server, for both scopes (D40). Skipped without CRUSH_BIN. */
 class SettingsE2ETest {
     private var server: TestCrushServer? = null
 

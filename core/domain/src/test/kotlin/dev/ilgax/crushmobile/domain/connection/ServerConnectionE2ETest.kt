@@ -1,5 +1,6 @@
 package dev.ilgax.crushmobile.domain.connection
 
+import dev.ilgax.crushmobile.api.CrushVersion
 import dev.ilgax.crushmobile.api.model.Workspace
 import dev.ilgax.crushmobile.domain.chat.CustomCommands
 import dev.ilgax.crushmobile.domain.profile.AppKey
@@ -214,7 +215,7 @@ class ServerConnectionE2ETest {
         val c = connection(profile(e), deps(e, prompter))
         c.connect()
         val st = c.state.value as ConnectionState.Connected
-        assertEquals("v0.105.0", st.version?.version)
+        assertEquals("v${CrushVersion.VERSION}", st.version?.version)
         assertNull(st.versionWarning)
         assertTrue(Files.exists(e.socket), "server socket was created")
         assertEquals(1, prompter.hostPrompts.size, "unknown host key is asked once")

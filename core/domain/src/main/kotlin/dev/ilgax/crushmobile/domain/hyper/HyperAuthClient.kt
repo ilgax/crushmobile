@@ -21,7 +21,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** `hyper.DeviceAuthResponse` (Crush v0.105.0 `internal/oauth/hyper/device.go`). */
+/** `hyper.DeviceAuthResponse` (Crush `internal/oauth/hyper/device.go`). */
 @Serializable
 public data class DeviceAuth(
     @SerialName("device_code") val deviceCode: String,
@@ -59,7 +59,7 @@ public open class HyperAuthException(message: String, cause: Throwable? = null) 
 public class HyperNetworkException(message: String, cause: Throwable? = null) : HyperAuthException(message, cause)
 
 /**
- * Hyper's OAuth device flow, mirroring Crush v0.105.0 `internal/oauth/hyper/device.go` call for
+ * Hyper's OAuth device flow, mirroring Crush `internal/oauth/hyper/device.go` call for
  * call (`InitiateDeviceAuth`, `PollForToken`/`pollOnce`, `ExchangeToken`, `IntrospectToken`).
  * These requests go from the phone to Hyper directly; only the resulting credential is handed to
  * the Crush server.

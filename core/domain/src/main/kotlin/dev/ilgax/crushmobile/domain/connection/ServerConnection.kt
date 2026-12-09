@@ -4,6 +4,7 @@ import dev.ilgax.crushmobile.api.AgentInit
 import dev.ilgax.crushmobile.api.CrushApi
 import dev.ilgax.crushmobile.api.CrushEvents
 import dev.ilgax.crushmobile.api.NetworkAction
+import dev.ilgax.crushmobile.api.CrushVersion
 import dev.ilgax.crushmobile.api.NetworkMonitor
 import dev.ilgax.crushmobile.api.WorkspaceConnection
 import dev.ilgax.crushmobile.domain.offline.DraftStore
@@ -349,7 +350,7 @@ public class ServerConnection(
 
     public companion object {
         /** The Crush release this app is built and tested against (D16). */
-        public const val PINNED_CRUSH_VERSION: String = "v0.105.0"
+        public const val PINNED_CRUSH_VERSION: String = "v${CrushVersion.VERSION}"
     }
 }
 

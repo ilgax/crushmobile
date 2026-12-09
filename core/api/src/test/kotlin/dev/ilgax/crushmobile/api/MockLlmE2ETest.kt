@@ -63,7 +63,7 @@ class MockLlmE2ETest {
         assertEquals("Hello from mock", done.run.text)
         assertTrue(done.run.error.isNullOrEmpty())
 
-        // Observed on v0.105.0: the final assistant `message` update can arrive *after*
+        // Observed on the pinned tag: the final assistant `message` update can arrive *after*
         // run_complete (docs say before), so wait for it rather than assume ordering.
         fun assistantWithText() = probe.seen.filterIsInstance<CrushEvent.MessageChanged>()
             .map { it.message }.filter { it.role == "assistant" && it.text.isNotEmpty() }
@@ -152,13 +152,13 @@ class MockLlmE2ETest {
         val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "normal", agentInit = AgentInit.None)
         val probe = EventProbe(conn, scope)
         val ws = conn.open()
-        assertTrue(!api.getAgent(ws.id).isReady, "v0.105.0 builds the agent only on POST /agent/init")
+        assertTrue(!api.getAgent(ws.id).isReady, "the pinned Crush builds the agent only on POST /agent/init")
         assertThrows<CrushApiException> { runBlocking { api.setSessionModel(ws.id, "x", SelectedModel("mock-model", "mock")) } }
         api.initAgent(ws.id)
         val session = api.createSession(ws.id, "pin")
         val other = api.createSession(ws.id, "other")
 
-        // v0.105.0: a fresh session runs on the default and reports no running jobs.
+        // A fresh session runs on the default and reports no running jobs.
         assertEquals(0, api.runningJobs(ws.id, session.id))
         api.setSessionModel(ws.id, session.id, SelectedModel(model = "mock-model-2", provider = "mock"))
 

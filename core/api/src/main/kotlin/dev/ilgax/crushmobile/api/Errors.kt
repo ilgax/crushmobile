@@ -5,7 +5,7 @@ import java.io.IOException
 /**
  * Non-2xx answer from the Crush server. [message] is the `message` field of the
  * JSON error body (`proto.Error`, see internal/proto/proto.go); the OpenAPI spec
- * of v0.105.0 calls it `error`, so both are accepted. Unknown routes answer
+ * of the pinned tag calls it `error`, so both are accepted. Unknown routes answer
  * plain text, which is passed through.
  */
 public open class CrushApiException(

@@ -48,7 +48,7 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * Every REST route [CrushApi] uses. The templates are the apigen routes in
- * `internal/server/endpoints.go` (v0.105.0); a test checks them against the
+ * `internal/server/endpoints.go` at the pinned tag; a test checks them against the
  * server's OpenAPI document.
  */
 public enum class Route(public val method: String, public val template: String) {
@@ -141,7 +141,7 @@ public object PermissionAction {
  */
 public const val API_HOST: String = "crush"
 
-/** `config.ScopeGlobal` on the wire (an int in v0.105.0): the data config, where the TUI saves sign-ins. */
+/** `config.ScopeGlobal` on the wire (an int): the data config, where the TUI saves sign-ins. */
 private const val CONFIG_SCOPE_GLOBAL: Int = 0
 
 /**
@@ -277,7 +277,7 @@ public class CrushApi(
         call(Route.GET_AGENT, mapOf("id" to workspaceId), serializer = AgentInfo.serializer())
 
     /**
-     * Sets the agent up. Since v0.105.0 the server no longer builds it when the
+     * Sets the agent up. The server (at the pinned tag) no longer builds it when the
      * workspace opens (`is_ready` stays false), so call this once per workspace,
      * and again after configuring a provider through the API. [interactive]
      * only matters for the call that creates the agent; later calls keep it.
@@ -499,7 +499,7 @@ public class CrushApi(
         call(Route.CANCEL_RUN, mapOf("id" to workspaceId, "sid" to sessionId))
     }
 
-    /** The session with its busy flag and the model it runs on (`model` / `modelCfg`, v0.105.0+). */
+    /** The session with its busy flag and the model it runs on (`model` / `modelCfg`). */
     public suspend fun getAgentSession(workspaceId: String, sessionId: String): AgentSession =
         call(Route.GET_AGENT_SESSION, mapOf("id" to workspaceId, "sid" to sessionId), serializer = AgentSession.serializer())
 
@@ -690,7 +690,7 @@ public class CrushApi(
         return when (status) {
             404 ->
                 // Route AND message: the same 404 status is also used for "LSP client not found" and
-                // plain-text unknown paths. v0.105.0 backend.ErrWorkspaceNotFound is exactly
+                // plain-text unknown paths. backend.ErrWorkspaceNotFound is exactly
                 // "workspace not found", which is stable for the pinned tag (re-check on a bump).
                 if (route != null && route.isWorkspaceScoped && msg.contains(WORKSPACE_NOT_FOUND, ignoreCase = true)) {
                     WorkspaceNotFoundException(msg, body)

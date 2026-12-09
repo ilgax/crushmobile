@@ -50,7 +50,7 @@ public enum class AgentInit {
  * 4. `404` means the workspace is gone (server restarted, grace period over):
  *    POST it again and swap to the new id ([workspace] changes);
  * 5. [close] calls `DELETE /v1/clients/{client_id}`;
- * 6. since v0.105.0 the server no longer builds the agent when a workspace opens, so
+ * 6. in the pinned tag the server no longer builds the agent when a workspace opens, so
  *    (per [agentInit]) the agent is initialised once the stream is attached, after a
  *    re-open, and after a reconnect that finds `is_ready=false`. `POST .../agent/init`
  *    is idempotent server-side (an existing agent is kept, only its models/tools are
