@@ -42,6 +42,8 @@ public class ChatController internal constructor(
     private val outbox: ChatOutbox? = null,
     /** Saves the transcript for offline use (D58); called debounced, never per streaming token. */
     private val saveSnapshot: (suspend (TranscriptSnapshot) -> Unit)? = null,
+    /** What a prompt sent while the agent is working does (D67); read at each send. */
+    private val busyPromptMode: () -> BusyPromptMode = { BusyPromptMode.Queue },
 ) {
     private val _state = MutableStateFlow(ChatState(sessionId))
 
@@ -189,8 +191,9 @@ public class ChatController internal constructor(
     }
 
     /**
-     * Sends [prompt]. While a run is active it is queued behind it, as the TUI does: it shows in the queue pill
-     * at once and the agent takes it when the turn ends. The reply streams in through [state].
+     * Sends [prompt]. While a run is active it either steers the running turn (sent without a run id, the agent takes
+     * it at its next step, as the TUI does) or is queued behind it (shows in the queue pill, runs after the turn),
+     * by the app setting [busyPromptMode] (D67). The reply streams in through [state].
      */
     public fun send(prompt: String, attachments: List<PendingAttachment> = emptyList()) = send(prompt, attachments, hidden = false)
 
@@ -206,20 +209,30 @@ public class ChatController internal constructor(
         }
         queueGen++
         var pendingId: Long? = null
+        var steer = false
+        val mode = busyPromptMode()
         _state.update { cur ->
-            val queued = if (cur.busy) cur.queue.added(text).also { pendingId = it.second }.first else cur.queue
+            steer = PromptDelivery.steers(mode, cur.busy, hidden)
+            pendingId = null
+            // A steered prompt joins the running turn, so it is not shown as queued behind it.
+            val queued = if (cur.busy && !steer) cur.queue.added(text).also { pendingId = it.second }.first else cur.queue
             cur.copy(busy = true, error = null, queue = queued)
         }
+        val keepBusy = pendingId != null || steer
         scope.launch {
             try {
-                connection.withWorkspace { api.sendPrompt(it, sessionId, runId, text, attachments.map { a -> a.toWire() }, hidden) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IOException) {
+                val result = PromptDelivery.deliver(
+                    steer, runId, canRefile = box != null,
+                    post = { id -> connection.withWorkspace { api.sendPrompt(it, sessionId, id, text, attachments.map { a -> a.toWire() }, hidden) } },
+                    refile = { enqueue(box!!, text, attachments, hidden, runId) },
+                )
                 // A transport failure (not an answer from the server) keeps the prompt in the outbox, same run id.
-                val transport = e !is CrushApiException
-                _state.update { it.copy(busy = if (pendingId != null) it.busy else false, error = if (transport && box != null) it.error else e.message ?: "Could not send the prompt") }
-                if (transport && box != null) enqueue(box, text, attachments, hidden, runId)
+                when (result) {
+                    PromptDelivery.Result.Accepted -> {}
+                    PromptDelivery.Result.Filed -> _state.update { it.copy(busy = if (keepBusy) it.busy else false) }
+                    is PromptDelivery.Result.Refused -> _state.update { it.copy(busy = if (keepBusy) it.busy else false, error = result.message) }
+                    is PromptDelivery.Result.Lost -> _state.update { it.copy(busy = if (keepBusy) it.busy else false, error = result.message) }
+                }
             } finally {
                 pendingId?.let { id -> _state.update { it.copy(queue = it.queue.settled(id)) } }
                 queueGen++

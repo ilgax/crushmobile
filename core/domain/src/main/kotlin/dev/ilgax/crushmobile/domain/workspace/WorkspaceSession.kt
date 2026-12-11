@@ -72,6 +72,7 @@ public class WorkspaceSession internal constructor(
     files: ((WorkspaceSession) -> ConfigFileSource)? = null,
     commandFiles: ((WorkspaceSession) -> CommandFileSource)? = null,
     private val offline: OfflineBinding? = null,
+    private val busyPromptMode: () -> dev.ilgax.crushmobile.domain.chat.BusyPromptMode = { dev.ilgax.crushmobile.domain.chat.BusyPromptMode.Queue },
 ) {
     private val commandSource: CommandFileSource? = commandFiles?.invoke(this)
     public val path: String get() = connection.path
@@ -458,6 +459,7 @@ public class WorkspaceSession internal constructor(
         val chat = ChatController(
             connection, api, sessionId, scope, modes, chatOutbox(),
             snaps?.let { st -> { snap -> st.saveTranscript(offline.connectionId, path, snap) } },
+            busyPromptMode,
         )
         chat.start()
         try {

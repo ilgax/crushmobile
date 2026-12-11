@@ -529,13 +529,15 @@ public class CrushApi(
     private inline fun <reified K, reified V> mapSer(): KSerializer<Map<K, V>> = serializer()
 
     /**
-     * Queues a prompt (server answers 202). Follow the run on the event stream and
-     * match `run_complete.run_id` against [runId]; make [runId] unique per prompt.
+     * Sends a prompt (server answers 202). With a [runId] it runs as its own turn (queued behind a busy one): follow
+     * it on the event stream and match `run_complete.run_id`; make [runId] unique per prompt. With a null [runId] a
+     * prompt sent to a busy session is folded into the running turn at its next step (steering, as the TUI does) and
+     * has no `run_complete` of its own; the server only accepts it (D67).
      */
     public suspend fun sendPrompt(
         workspaceId: String,
         sessionId: String,
-        runId: String,
+        runId: String?,
         prompt: String,
         attachments: List<dev.ilgax.crushmobile.api.model.Attachment> = emptyList(),
         hidden: Boolean = false,

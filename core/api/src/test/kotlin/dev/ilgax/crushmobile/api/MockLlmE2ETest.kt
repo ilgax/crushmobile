@@ -231,6 +231,79 @@ class MockLlmE2ETest {
         conn.close()
     }
 
+    /** Turn one: a slow first step ending in an `ls` call, then a second step (the one a folded prompt joins), then any later turn. */
+    private fun twoStepScript(body: kotlinx.serialization.json.JsonObject, idx: Int): MockLlm.Reply = when (idx) {
+        0 -> { Thread.sleep(2500); MockLlm.Reply.ToolCall("ls", """{"path":"."}""", id = "call_ls_steer") }
+        1 -> MockLlm.Reply.Text("first turn done")
+        else -> MockLlm.Reply.Text("second turn done")
+    }
+
+    private suspend fun waitBusy(api: CrushApi, wsId: String, sid: String) {
+        val until = System.currentTimeMillis() + 10_000
+        while (!api.getAgentSession(wsId, sid).isBusy && System.currentTimeMillis() < until) kotlinx.coroutines.delay(50)
+    }
+
+    @Test
+    fun `a prompt without run id sent mid-turn is folded into the running turn (D67)`() = runBlocking {
+        val (s, m) = setup(::twoStepScript)
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "normal")
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        val session = api.createSession(ws.id, "steer")
+        conn.setCurrentSession(session.id)
+
+        api.sendPrompt(ws.id, session.id, "run-steer-1", "first prompt")
+        waitBusy(api, ws.id, session.id)
+        api.sendPrompt(ws.id, session.id, null, "please also mention steering")
+
+        val done = probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-steer-1" } }
+        assertEquals("first turn done", done.run.text)
+        kotlinx.coroutines.delay(1500)
+
+        // One turn, two model steps; the follow-up reached the model in the second one, framed as mid-turn input.
+        assertEquals(1, probe.seen.filterIsInstance<CrushEvent.RunCompleted>().count { it.run.sessionId == session.id })
+        assertEquals(2, m.agentRequests.size, "the folded prompt did not start another turn")
+        assertTrue(!m.agentRequests[0].toString().contains("please also mention steering"))
+        assertTrue(m.agentRequests[1].toString().contains("please also mention steering"))
+        assertTrue(m.agentRequests[1].toString().contains("while you were working"))
+        assertEquals(emptyList<String>(), api.queuedPrompts(ws.id, session.id))
+
+        // The chat shows the user's own words: the model-only note is stored apart from the text.
+        val users = api.listMessages(ws.id, session.id).filter { it.role == "user" }
+        assertEquals(listOf("first prompt", "please also mention steering"), users.map { it.text })
+        conn.close()
+    }
+
+    @Test
+    fun `a prompt with a run id sent mid-turn still runs as its own turn`() = runBlocking {
+        val (s, m) = setup(::twoStepScript)
+        val api = s.api()
+        val conn = WorkspaceConnection(api, s.events(), s.project.toString(), scope, permissionMode = "normal")
+        val probe = EventProbe(conn, scope)
+        val ws = conn.open()
+        val session = api.createSession(ws.id, "queue-run-id")
+        conn.setCurrentSession(session.id)
+
+        api.sendPrompt(ws.id, session.id, "run-own-1", "first prompt")
+        waitBusy(api, ws.id, session.id)
+        api.sendPrompt(ws.id, session.id, "run-own-2", "queued prompt")
+
+        val second = probe.await { (it as? CrushEvent.RunCompleted)?.takeIf { e -> e.run.runId == "run-own-2" } }
+        val completed = probe.seen.filterIsInstance<CrushEvent.RunCompleted>()
+        // The server may publish the first turn's run_complete after the queued turn's (it owes it when the recursive run returns).
+        assertEquals(setOf("run-own-1", "run-own-2"), completed.map { it.run.runId }.toSet(), "each prompt has its own run_complete")
+        assertEquals(2, completed.size)
+        val first = completed.first { it.run.runId == "run-own-1" }
+        assertEquals("first turn done", first.run.text)
+        assertEquals("second turn done", second.run.text)
+        assertEquals(3, m.agentRequests.size)
+        assertTrue(!m.agentRequests[1].toString().contains("queued prompt"), "not folded into the first turn")
+        assertTrue(m.agentRequests[2].toString().contains("queued prompt"))
+        assertTrue(!m.agentRequests[2].toString().contains("while you were working"))
+        conn.close()
+    }
+
     @Test
     fun `the todos tool fills the session's todo list`() = runBlocking {
         val (s, _) = setup { body, _ ->

@@ -16,6 +16,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import dagger.Binds
+import dev.ilgax.crushmobile.domain.chat.BusyPromptMode
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -23,6 +26,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.ilgax.crushmobile.data.AndroidKeystoreKeys
 import dev.ilgax.crushmobile.data.DataStoreAppearanceSettings
+import dev.ilgax.crushmobile.data.DataStorePromptSettings
 import dev.ilgax.crushmobile.data.DataStoreFolderSettings
 import dev.ilgax.crushmobile.data.DataStoreProfileRepository
 import dev.ilgax.crushmobile.data.EncryptedSecretStore
@@ -31,6 +35,7 @@ import dev.ilgax.crushmobile.domain.connection.ConnectionDeps
 import dev.ilgax.crushmobile.domain.connection.UserPrompter
 import dev.ilgax.crushmobile.domain.profile.AppKey
 import dev.ilgax.crushmobile.domain.profile.AppearanceSettings
+import dev.ilgax.crushmobile.domain.profile.PromptSettings
 import dev.ilgax.crushmobile.domain.profile.FolderSettings
 import dev.ilgax.crushmobile.domain.profile.ProfileRepository
 import dev.ilgax.crushmobile.domain.profile.SecretStore
@@ -79,6 +84,9 @@ object AppModule {
     fun appearanceSettings(store: DataStore<Preferences>): AppearanceSettings = DataStoreAppearanceSettings(store)
 
     @Provides @Singleton
+    fun promptSettings(store: DataStore<Preferences>): PromptSettings = DataStorePromptSettings(store)
+
+    @Provides @Singleton
     fun secrets(@ApplicationContext ctx: Context): SecretStore =
         EncryptedSecretStore(File(ctx.filesDir, "secrets"), AndroidKeystoreKeys.cipher())
 
@@ -119,5 +127,12 @@ object AppModule {
     fun connectionDeps(
         secrets: SecretStore, appKey: AppKey, knownHosts: KnownHostsStore, prompter: UserPrompter,
         network: NetworkMonitor, outbox: OutboxStore, drafts: DraftStore, snapshots: SnapshotStore, seen: SeenStore,
-    ): ConnectionDeps = ConnectionDeps(secrets, appKey, knownHosts, prompter, network = network, outbox = outbox, drafts = drafts, snapshots = snapshots, seen = seen)
+        prompts: PromptSettings, @AppScope scope: CoroutineScope,
+    ): ConnectionDeps {
+        val busyMode = prompts.busyPromptMode.stateIn(scope, SharingStarted.Eagerly, BusyPromptMode.Steer)
+        return ConnectionDeps(
+            secrets, appKey, knownHosts, prompter, network = network, outbox = outbox, drafts = drafts, snapshots = snapshots, seen = seen,
+            busyPromptMode = { busyMode.value },
+        )
+    }
 }

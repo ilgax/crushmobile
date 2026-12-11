@@ -49,6 +49,8 @@ import dev.ilgax.crushmobile.domain.profile.AppKey
 import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
 import dev.ilgax.crushmobile.domain.profile.FolderDefaults
 import dev.ilgax.crushmobile.domain.profile.AppearanceSettings
+import dev.ilgax.crushmobile.domain.profile.PromptSettings
+import dev.ilgax.crushmobile.domain.chat.BusyPromptMode
 import dev.ilgax.crushmobile.domain.profile.FolderSettings
 import dev.ilgax.crushmobile.domain.profile.ProfileRepository
 import dev.ilgax.crushmobile.domain.profile.SecretStore
@@ -104,6 +106,7 @@ class SettingsViewModel @Inject constructor(
     private val repo: ProfileRepository,
     private val folders: FolderSettings,
     private val appearance: AppearanceSettings,
+    private val prompts: PromptSettings,
     private val termux: TermuxRunCommand,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsState())
@@ -118,6 +121,9 @@ class SettingsViewModel @Inject constructor(
 
     val amoled: StateFlow<Boolean> = appearance.amoled.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
     fun setAmoled(on: Boolean) { viewModelScope.launch { appearance.setAmoled(on) } }
+
+    val busyPromptMode: StateFlow<BusyPromptMode> = prompts.busyPromptMode.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, BusyPromptMode.Steer)
+    fun setBusyPromptMode(mode: BusyPromptMode) { viewModelScope.launch { prompts.setBusyPromptMode(mode) } }
 
     fun setTermuxFolder(path: String) { viewModelScope.launch { folders.setTermux(path) } }
     fun setSshFolder(path: String) { viewModelScope.launch { folders.setSsh(path) } }
@@ -258,6 +264,20 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                 SwitchRow(
                     "AMOLED black", checked = amoled, onCheckedChange = vm::setAmoled, icon = Icons.Filled.Settings,
                 )
+            }
+
+            SettingsGroup("While the agent is working") {
+                val mode by vm.busyPromptMode.collectAsStateWithLifecycle()
+                listOf(
+                    BusyPromptMode.Steer to ("Steer (add to the current turn)" to "The agent reads it at its next step, as in the Crush terminal app."),
+                    BusyPromptMode.Queue to ("Queue (run after it)" to "It waits and runs as its own turn when the current one ends."),
+                ).forEachIndexed { i, (m, text) ->
+                    if (i > 0) GroupDivider()
+                    SettingsRow(
+                        text.first, subtitle = text.second, onClick = { vm.setBusyPromptMode(m) },
+                        trailing = { androidx.compose.material3.RadioButton(mode == m, { vm.setBusyPromptMode(m) }) },
+                    )
+                }
             }
 
             SettingsGroup("Crush version") {

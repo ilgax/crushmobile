@@ -83,6 +83,8 @@ public class ConnectionDeps(
     public val drafts: DraftStore? = null,
     public val snapshots: SnapshotStore? = null,
     public val seen: SeenStore? = null,
+    /** What a prompt sent while the agent is working does (D67), read at each send. */
+    public val busyPromptMode: () -> dev.ilgax.crushmobile.domain.chat.BusyPromptMode = { dev.ilgax.crushmobile.domain.chat.BusyPromptMode.Queue },
 )
 
 /**
@@ -353,7 +355,7 @@ public class ServerConnection(
         }, commandFiles = { ws ->
             val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
             SshCommandFileSource(launcher, socket) { ws.workspace.value?.dataDir to ws.path }
-        }, offline = OfflineBinding(profile.id, deps.outbox, deps.drafts, deps.snapshots, deps.seen))
+        }, offline = OfflineBinding(profile.id, deps.outbox, deps.drafts, deps.snapshots, deps.seen), busyPromptMode = deps.busyPromptMode)
         // Subscribe to events before the stream attaches: the flow has no replay.
         session.start()
         try {
