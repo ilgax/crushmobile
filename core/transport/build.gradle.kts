@@ -8,6 +8,7 @@ kotlin { jvmToolchain(21) }
 dependencies {
     api(libs.okhttp)
     api(libs.jsch)
+    implementation(libs.bouncycastle)
 
     testFixturesApi(libs.jsch)
     testFixturesApi(libs.okhttp)

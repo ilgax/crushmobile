@@ -68,6 +68,7 @@ public class SshTransport(
         if (closed) throw IOException("SshTransport is closed")
         session?.takeIf { it.isConnected }?.let { return it }
         quietly { session?.disconnect() }
+        JschConfig.ensureInstalled()
         val jsch = JSch()
         identity?.register(jsch)
         val repo = VerifierRepository(hostKeyVerifier)
