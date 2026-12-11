@@ -104,7 +104,7 @@ fun AppDrawer(vm: AppViewModel, drawerOpen: Boolean, closeDrawer: () -> Unit) {
                 Text("${picked.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 IconButton({ confirmMany = true }) { Icon(Icons.Filled.Delete, "Delete selected sessions", tint = MaterialTheme.colorScheme.error) }
             }
-            StripeDivider(Modifier.padding(horizontal = 20.dp))
+            if (picked.isNotEmpty()) StripeDivider(Modifier.padding(horizontal = 20.dp))
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f)) {
                 item { GroupHeader("Connections", Modifier.padding(horizontal = 4.dp)) }
