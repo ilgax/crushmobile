@@ -73,6 +73,8 @@ public class WorkspaceConnection(
     private val network: NetworkMonitor = NetworkMonitor.None,
     /** Called before a network-triggered reconnect; the owner drops its SSH session on [NetworkAction.DropAndReconnect]. */
     private val onNetworkAction: suspend (NetworkAction) -> Unit = {},
+    /** Asked at every (re)connect of the event stream: true opens it with `terminal_host=1` so the agent's terminals run on this client (D66). */
+    private val hostTerminals: () -> Boolean = { false },
 ) {
     public enum class State { Idle, Connecting, Connected, Reconnecting, Closed }
 
@@ -246,7 +248,7 @@ public class WorkspaceConnection(
                 var kicked = false
                 coroutineScope {
                     val stream = launch {
-                        eventSource.stream(ws.id, clientId, onConnected = {
+                        eventSource.stream(ws.id, clientId, hostTerminals = hostTerminals(), onConnected = {
                             scope.launch { onAttached(firstAttach) }
                         }).collect { _events.emit(it) }
                     }

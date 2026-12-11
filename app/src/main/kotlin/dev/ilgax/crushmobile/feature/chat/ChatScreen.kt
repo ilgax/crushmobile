@@ -131,6 +131,7 @@ fun ChatScreen(
                 )
             }
         }
+        workspace.terminals?.let { dev.ilgax.crushmobile.feature.terminal.TerminalDock(it, chat.sessionId) }
         val drafts = remember(workspace, chat.sessionId) { workspace.drafts(chat.sessionId) }
         androidx.compose.runtime.key(chat.sessionId) {
         Composer(

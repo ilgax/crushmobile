@@ -12,9 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -77,34 +73,11 @@ fun TerminalScreen(connection: ServerConnection, cwd: String?) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
             )
         }
-        ExtraKeys(link)
+        ExtraKeysRow(
+            link.ctrl, link.alt, { link.ctrl = !link.ctrl }, { link.alt = !link.alt },
+            onKey = { link.sendExtra(it) },
+        )
     }
-}
-
-@Composable
-private fun ExtraKeys(link: TerminalLink) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Key("Esc") { link.sendText("\u001b") }
-        Key("Tab") { link.sendText("\t") }
-        FilterChip(link.ctrl, { link.ctrl = !link.ctrl }, { Text("Ctrl") })
-        Key("←") { link.sendKey(KeyEvent.KEYCODE_DPAD_LEFT) }
-        Key("↓") { link.sendKey(KeyEvent.KEYCODE_DPAD_DOWN) }
-        Key("↑") { link.sendKey(KeyEvent.KEYCODE_DPAD_UP) }
-        Key("→") { link.sendKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
-        Key("|") { link.sendText("|") }
-        Key("/") { link.sendText("/") }
-    }
-}
-
-@Composable
-private fun Key(label: String, onClick: () -> Unit) {
-    androidx.compose.material3.AssistChip(
-        onClick, { Text(label, style = dev.ilgax.crushmobile.ui.theme.MonoLabel.copy(letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)) },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-    )
 }
 
 /** One terminal: the SSH PTY channel, the local pty session and the glue between them. */
@@ -126,6 +99,9 @@ internal class TerminalLink(
 
     /** Sticky Ctrl from the extra-keys row; applies to the next key typed on the keyboard. */
     var ctrl by mutableStateOf(false)
+
+    /** Sticky Alt, likewise. */
+    var alt by mutableStateOf(false)
 
     /** Set when the remote side ended or failed, to show a notice. */
     var ended by mutableStateOf<String?>(null)
@@ -251,9 +227,12 @@ internal class TerminalLink(
         thread(isDaemon = true) { try { synchronized(this) { out.write(s.toByteArray()); out.flush() } } catch (_: Exception) {} } // closing the channel may fail any way: never throw out of the thread
     }
 
-    fun sendKey(keyCode: Int) {
+    /** An extra key, with the sticky Ctrl and Alt applied (and released). */
+    fun sendExtra(key: ExtraKey) {
+        val mods = (if (ctrl) KeyHandler.KEYMOD_CTRL else 0) or (if (alt) KeyHandler.KEYMOD_ALT else 0)
+        ctrl = false; alt = false
         val app = view?.mEmulator?.isCursorKeysApplicationMode ?: false
-        KeyHandler.getCode(keyCode, 0, app, false)?.let(::sendText)
+        KeyHandler.getCode(key.androidCode, mods, app, false)?.let(::sendText)
     }
 
     fun close() {
@@ -299,13 +278,13 @@ internal class TerminalLink(
         override fun isTerminalViewSelected() = true
         override fun copyModeChanged(copyMode: Boolean) {}
         override fun onKeyDown(keyCode: Int, e: KeyEvent?, session: TerminalSession?) = false
-        override fun onKeyUp(keyCode: Int, e: KeyEvent?): Boolean { ctrl = false; return false }
+        override fun onKeyUp(keyCode: Int, e: KeyEvent?): Boolean { ctrl = false; alt = false; return false }
         override fun onLongPress(event: MotionEvent?) = false
         override fun readControlKey() = ctrl
-        override fun readAltKey() = false
+        override fun readAltKey() = alt
         override fun readShiftKey() = false
         override fun readFnKey() = false
-        override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession?): Boolean { ctrl = false; return false }
+        override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession?): Boolean { ctrl = false; alt = false; return false }
         override fun onEmulatorSet() { applyColors(); flushPending() }
         override fun logError(tag: String?, message: String?) {}
         override fun logWarn(tag: String?, message: String?) {}

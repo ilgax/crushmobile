@@ -118,6 +118,7 @@ public enum class Route(public val method: String, public val template: String) 
     SESSION_HISTORY("GET", "/v1/workspaces/{id}/sessions/{sid}/history"),
     PINENTRY_ANSWER("POST", "/v1/workspaces/{id}/pinentry/answer"),
     PINENTRY_CANCEL("POST", "/v1/workspaces/{id}/pinentry/cancel"),
+    TERMINAL_RESULT("POST", "/v1/workspaces/{id}/terminal/result"),
     SSH_ANSWER("POST", "/v1/workspaces/{id}/ssh/answer"),
     SSH_CANCEL("POST", "/v1/workspaces/{id}/ssh/cancel"),
     SET_MAIN_AGENT("POST", "/v1/workspaces/{id}/agent/main"),
@@ -629,6 +630,19 @@ public class CrushApi(
             Route.SSH_CANCEL, mapOf("id" to workspaceId),
             body = json.encodeToString(dev.ilgax.crushmobile.api.model.SSHCancel.serializer(), dev.ilgax.crushmobile.api.model.SSHCancel(requestId)),
             serializer = dev.ilgax.crushmobile.api.model.SSHResponse.serializer(),
+        ).resolved
+
+    // ---- terminal host (D66) ---------------------------------------------
+
+    /**
+     * Answers a `terminal_call` event with the result of running it on this client's machine. [clientId] must be the
+     * client the call was sent to. @return false when the call is no longer waiting (withdrawn, timed out, client dropped).
+     */
+    public suspend fun answerTerminal(workspaceId: String, clientId: String, result: dev.ilgax.crushmobile.api.model.TerminalResult): Boolean =
+        call(
+            Route.TERMINAL_RESULT, mapOf("id" to workspaceId), query = mapOf("client_id" to clientId),
+            body = json.encodeToString(dev.ilgax.crushmobile.api.model.TerminalResult.serializer(), result),
+            serializer = dev.ilgax.crushmobile.api.model.TerminalResponse.serializer(),
         ).resolved
 
     // ---- LSP ------------------------------------------------------------

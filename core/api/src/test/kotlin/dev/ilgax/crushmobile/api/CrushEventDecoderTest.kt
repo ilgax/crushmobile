@@ -240,6 +240,20 @@ class CrushEventDecoderTest {
     }
 
     @Test
+    fun terminalCallCarriesTheOpAndTheToolsParams() {
+        val e = decode<CrushEvent.TerminalCallRequested>(
+            ev("terminal_call", "created", """{"id":"call1","client_id":"c1","session_id":"s1","tool_call_id":"tc1","op":"start","params":{"action":"start","command":"ls","wait":false}}"""),
+        )
+        assertEquals("call1", e.call.id)
+        assertEquals("c1", e.call.clientId)
+        assertEquals("s1", e.call.sessionId)
+        assertEquals("start", e.call.op)
+        assertEquals("ls", e.call.params!!.jsonObject["command"]!!.jsonPrimitive.content)
+        val cancel = decode<CrushEvent.TerminalCallRequested>(ev("terminal_call", "created", """{"id":"call1","op":"cancel"}"""))
+        assertEquals("cancel", cancel.call.op)
+    }
+
+    @Test
     fun skillsConfigClientSessionThemeUpdate() {
         val sk = decode<CrushEvent.SkillsChanged>(
             ev("skills_event", "updated", """{"states":[{"name":"jq","path":"crush://skills/jq/SKILL.md","state":0},{"name":"bad","path":"/x","state":1,"error":"parse"}]}"""),

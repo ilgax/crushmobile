@@ -325,6 +325,7 @@ public object ChatItems {
         fun first(vararg keys: String) = keys.firstNotNullOfOrNull { input.str(it) }
         return when (name) {
             "bash" -> input.str("description")?.let { d -> d } ?: first("command") ?: ""
+            "terminal" -> dev.ilgax.crushmobile.domain.terminal.TerminalCardText.detail(input, null)
             "view", "edit", "multiedit", "write", "ls", "lsp_diagnostics" -> first("file_path", "path") ?: ""
             "grep", "glob" -> first("pattern") ?: ""
             "fetch", "download", "web_fetch", "agentic_fetch" -> first("url") ?: ""

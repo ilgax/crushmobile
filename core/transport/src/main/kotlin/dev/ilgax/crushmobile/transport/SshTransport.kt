@@ -164,10 +164,10 @@ public class SshTransport(
      * allocated (stderr is then merged into stdout by the server), as needed
      * for the terminal tab. Caller must [Exec.close] it.
      */
-    public fun openExec(command: String, pty: Boolean = false, cols: Int = 80, rows: Int = 24): Exec = withSession { s ->
+    public fun openExec(command: String, pty: Boolean = false, cols: Int = 80, rows: Int = 24, ptyType: String? = null): Exec = withSession { s ->
         val ch = s.openChannel("exec") as ChannelExec
         ch.setCommand(command)
-        if (pty) { ch.setPty(true); ch.setPtySize(cols, rows, 0, 0) }
+        if (pty) { ch.setPty(true); ptyType?.let { ch.setPtyType(it) }; ch.setPtySize(cols, rows, 0, 0) }
         val exec = Exec(ch)
         try {
             exec.start(config.connectTimeoutMs)

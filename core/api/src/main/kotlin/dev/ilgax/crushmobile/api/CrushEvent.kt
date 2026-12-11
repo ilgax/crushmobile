@@ -20,6 +20,7 @@ import dev.ilgax.crushmobile.api.model.SSHNotification
 import dev.ilgax.crushmobile.api.model.SSHPromptRequest
 import dev.ilgax.crushmobile.api.model.Session
 import dev.ilgax.crushmobile.api.model.SkillsEvent
+import dev.ilgax.crushmobile.api.model.TerminalCall
 import dev.ilgax.crushmobile.api.model.ToolProgress
 import dev.ilgax.crushmobile.api.model.UpdateAvailable
 import kotlinx.serialization.KSerializer
@@ -83,6 +84,9 @@ public sealed interface CrushEvent {
     public data class HostThemeChanged(val action: EventAction, val state: HostThemeState) : CrushEvent
     public data class UpdateAvailableEvent(val action: EventAction, val update: UpdateAvailable) : CrushEvent
 
+    /** An action the agent asks this client to run in a terminal (only sent to a client that opened its stream with `terminal_host=1`). */
+    public data class TerminalCallRequested(val action: EventAction, val call: TerminalCall) : CrushEvent
+
     /** An outer type this client does not know, or a payload that failed to decode. */
     public data class Unknown(val type: String, val raw: JsonElement) : CrushEvent
 
@@ -128,6 +132,7 @@ public object CrushEventDecoder {
                 "client_session" -> CrushEvent.ClientSessionChanged(action, p(ClientSession.serializer()))
                 "host_theme" -> CrushEvent.HostThemeChanged(action, p(HostThemeState.serializer()))
                 "update_available" -> CrushEvent.UpdateAvailableEvent(action, p(UpdateAvailable.serializer()))
+                "terminal_call" -> CrushEvent.TerminalCallRequested(action, p(TerminalCall.serializer()))
                 else -> CrushEvent.Unknown(type, root)
             }
         } catch (e: kotlinx.serialization.SerializationException) {

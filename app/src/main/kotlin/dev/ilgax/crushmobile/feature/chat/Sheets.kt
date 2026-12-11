@@ -124,6 +124,17 @@ private fun PermissionBody(r: PermissionRequest) {
             r.param("working_dir")?.let { Labeled("Directory", it) }
             if (r.param("run_in_background") == "true") Labeled("Runs in", "the background")
         }
+        "terminal" -> {
+            // What the terminal tool asks about (`TerminalPermissionsParams`): the command, or the input for a write.
+            val t = dev.ilgax.crushmobile.domain.terminal.TerminalPermission.parse(r.params)
+            if (t != null) {
+                if (t.description.isNotEmpty()) Text(t.description, style = MaterialTheme.typography.bodyMedium)
+                if (t.command.isNotEmpty()) ExpandableCode(t.command)
+                if (t.workingDir.isNotEmpty()) Labeled("Directory", t.workingDir)
+            } else {
+                r.otherParams(emptySet()).forEach { (k, v) -> Labeled(k, v) }
+            }
+        }
         "edit", "write", "multiedit", "replace_symbol" -> {
             if (path.isNotEmpty()) Text(path, style = CodeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val diff = r.diff()

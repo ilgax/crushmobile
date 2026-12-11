@@ -107,6 +107,7 @@ class SettingsViewModel @Inject constructor(
     private val folders: FolderSettings,
     private val appearance: AppearanceSettings,
     private val prompts: PromptSettings,
+    private val terminalSettings: dev.ilgax.crushmobile.domain.profile.TerminalSettings,
     private val termux: TermuxRunCommand,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SettingsState())
@@ -124,6 +125,8 @@ class SettingsViewModel @Inject constructor(
 
     val busyPromptMode: StateFlow<BusyPromptMode> = prompts.busyPromptMode.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, BusyPromptMode.Steer)
     fun setBusyPromptMode(mode: BusyPromptMode) { viewModelScope.launch { prompts.setBusyPromptMode(mode) } }
+    val terminalOnDevice: StateFlow<Boolean> = terminalSettings.onDevice.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+    fun setTerminalOnDevice(on: Boolean) { viewModelScope.launch { terminalSettings.setOnDevice(on) } }
 
     fun setTermuxFolder(path: String) { viewModelScope.launch { folders.setTermux(path) } }
     fun setSshFolder(path: String) { viewModelScope.launch { folders.setSsh(path) } }
@@ -278,6 +281,19 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                         trailing = { androidx.compose.material3.RadioButton(mode == m, { vm.setBusyPromptMode(m) }) },
                     )
                 }
+            }
+
+            SettingsGroup("Agent terminals") {
+                val onDevice by vm.terminalOnDevice.collectAsStateWithLifecycle()
+                SwitchRow(
+                    "Run the agent's terminals on this device", checked = onDevice, onCheckedChange = vm::setTerminalOnDevice,
+                    icon = Icons.Filled.Settings,
+                )
+                Text(
+                    "Shows the commands the agent runs in a panel above the chat. Applies the next time a folder is opened.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
 
             SettingsGroup("Crush version") {

@@ -5,6 +5,9 @@ import dev.ilgax.crushmobile.api.CrushEvent
 import dev.ilgax.crushmobile.api.EventAction
 import dev.ilgax.crushmobile.api.WorkspaceConnection
 import dev.ilgax.crushmobile.api.model.Session
+import dev.ilgax.crushmobile.api.model.TerminalResult
+import dev.ilgax.crushmobile.domain.terminal.TerminalCallResult
+import dev.ilgax.crushmobile.domain.terminal.TerminalHost
 import dev.ilgax.crushmobile.api.model.finish
 import dev.ilgax.crushmobile.api.model.Workspace
 import dev.ilgax.crushmobile.api.model.MCPPrompt
@@ -73,6 +76,8 @@ public class WorkspaceSession internal constructor(
     commandFiles: ((WorkspaceSession) -> CommandFileSource)? = null,
     private val offline: OfflineBinding? = null,
     private val busyPromptMode: () -> dev.ilgax.crushmobile.domain.chat.BusyPromptMode = { dev.ilgax.crushmobile.domain.chat.BusyPromptMode.Queue },
+    /** The agent's terminals running on this device (D66); null when the setting is off. */
+    public val terminals: TerminalHost? = null,
 ) {
     private val commandSource: CommandFileSource? = commandFiles?.invoke(this)
     public val path: String get() = connection.path
@@ -262,7 +267,22 @@ public class WorkspaceSession internal constructor(
         startOutbox()
     }
 
-    internal fun stop() { eventsJob?.cancel(); errorJob?.cancel(); outboxJob?.cancel(); credentialJob?.cancel() }
+    /** Hands a terminal call's result back to the server (the agent is blocked on it); a call it no longer waits for is dropped. */
+    private suspend fun answerTerminal(callId: String, r: TerminalCallResult) {
+        val body = TerminalResult(callId, r.content, r.metadata, r.isError.takeIf { it })
+        var attempt = 0
+        while (true) {
+            try {
+                connection.withWorkspace { api.answerTerminal(it, connection.clientId, body) }
+                return
+            } catch (e: IOException) {
+                if (++attempt >= 5) return
+                delay(500L * attempt)
+            }
+        }
+    }
+
+    internal fun stop() { terminals?.killAll(); eventsJob?.cancel(); errorJob?.cancel(); outboxJob?.cancel(); credentialJob?.cancel() }
 
     // ---- offline: outbox, drafts, snapshots (D58) ----
 
@@ -377,6 +397,7 @@ public class WorkspaceSession internal constructor(
             }
             is CrushEvent.SshPromptNotified -> closeCredential(e.notification.requestId)
             is CrushEvent.PermissionModeChanged -> if (e.action != EventAction.Deleted) modes.setPermissionFromServer(e.event.mode)
+            is CrushEvent.TerminalCallRequested -> terminals?.handle(e.call) { id, r -> answerTerminal(id, r) }
             is CrushEvent.UpdateAvailableEvent -> _update.value = e.update
             is CrushEvent.ConfigChangedEvent -> runCatching { refreshConfig() }
             is CrushEvent.Reconnected -> {
@@ -476,6 +497,7 @@ public class WorkspaceSession internal constructor(
     }
 
     public suspend fun close() {
+        terminals?.killAll()
         eventsJob?.cancelAndJoin()
         errorJob?.cancelAndJoin()
         outboxJob?.cancelAndJoin()

@@ -68,7 +68,11 @@ android {
     buildFeatures { compose = true }
 
     testOptions {
-        unitTests.all { it.useJUnitPlatform() }
+        unitTests.all {
+            it.useJUnitPlatform()
+            // The terminal host's end-to-end test runs a real `crush server` (skipped without one).
+            (providers.gradleProperty("crushBin").orNull ?: System.getenv("CRUSH_BIN"))?.let { bin -> it.environment("CRUSH_BIN", bin) }
+        }
     }
 }
 
@@ -103,6 +107,7 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
 
+    testImplementation(testFixtures(project(":core:transport")))
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

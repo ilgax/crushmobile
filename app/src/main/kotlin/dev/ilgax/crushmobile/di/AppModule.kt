@@ -29,6 +29,10 @@ import dev.ilgax.crushmobile.data.DataStoreAppearanceSettings
 import dev.ilgax.crushmobile.data.DataStorePromptSettings
 import dev.ilgax.crushmobile.data.DataStoreFolderSettings
 import dev.ilgax.crushmobile.data.DataStoreProfileRepository
+import dev.ilgax.crushmobile.data.DataStoreTerminalSettings
+import dev.ilgax.crushmobile.domain.profile.TerminalSettings
+import dev.ilgax.crushmobile.domain.terminal.TerminalScreenFactory
+import dev.ilgax.crushmobile.feature.terminal.TermuxScreenFactory
 import dev.ilgax.crushmobile.data.EncryptedSecretStore
 import dev.ilgax.crushmobile.data.KeystoreAppKey
 import dev.ilgax.crushmobile.domain.connection.ConnectionDeps
@@ -87,6 +91,12 @@ object AppModule {
     fun promptSettings(store: DataStore<Preferences>): PromptSettings = DataStorePromptSettings(store)
 
     @Provides @Singleton
+    fun terminalSettings(store: DataStore<Preferences>): TerminalSettings = DataStoreTerminalSettings(store)
+
+    @Provides @Singleton
+    fun terminalScreens(): TerminalScreenFactory = TermuxScreenFactory()
+
+    @Provides @Singleton
     fun secrets(@ApplicationContext ctx: Context): SecretStore =
         EncryptedSecretStore(File(ctx.filesDir, "secrets"), AndroidKeystoreKeys.cipher())
 
@@ -128,11 +138,13 @@ object AppModule {
         secrets: SecretStore, appKey: AppKey, knownHosts: KnownHostsStore, prompter: UserPrompter,
         network: NetworkMonitor, outbox: OutboxStore, drafts: DraftStore, snapshots: SnapshotStore, seen: SeenStore,
         prompts: PromptSettings, @AppScope scope: CoroutineScope,
+        terminalSettings: TerminalSettings, terminalScreens: TerminalScreenFactory,
     ): ConnectionDeps {
         val busyMode = prompts.busyPromptMode.stateIn(scope, SharingStarted.Eagerly, BusyPromptMode.Steer)
         return ConnectionDeps(
             secrets, appKey, knownHosts, prompter, network = network, outbox = outbox, drafts = drafts, snapshots = snapshots, seen = seen,
             busyPromptMode = { busyMode.value },
+            terminalSettings = terminalSettings, terminalScreens = terminalScreens,
         )
     }
 }

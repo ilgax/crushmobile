@@ -42,9 +42,12 @@ public class CrushEvents(
     /**
      * @param onConnected invoked when the HTTP response headers arrive, i.e. the
      *   server has attached this client to the workspace.
+     * @param hostTerminals opens the stream with `terminal_host=1`: the server may then route the agent's
+     *   terminal calls to this client, which must answer them (D66).
      */
-    public fun stream(workspaceId: String, clientId: String, onConnected: () -> Unit = {}): Flow<CrushEvent> = callbackFlow {
-        val url = api.url(Route.EVENTS, mapOf("id" to workspaceId), mapOf("client_id" to clientId))
+    public fun stream(workspaceId: String, clientId: String, hostTerminals: Boolean = false, onConnected: () -> Unit = {}): Flow<CrushEvent> = callbackFlow {
+        val query = buildMap { put("client_id", clientId); if (hostTerminals) put("terminal_host", "1") }
+        val url = api.url(Route.EVENTS, mapOf("id" to workspaceId), query)
         val request = Request.Builder().url(url).header("Accept", "text/event-stream").build()
         val source = EventSources.createFactory(http).newEventSource(request, object : EventSourceListener() {
             override fun onOpen(eventSource: EventSource, response: Response) {

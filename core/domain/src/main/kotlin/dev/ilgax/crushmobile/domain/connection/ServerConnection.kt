@@ -23,6 +23,11 @@ import dev.ilgax.crushmobile.domain.termux.CrushUpdateAction
 import dev.ilgax.crushmobile.domain.termux.TermuxCrushUpdate
 import dev.ilgax.crushmobile.domain.termux.TermuxScripts
 import dev.ilgax.crushmobile.domain.profile.SecretStore
+import dev.ilgax.crushmobile.domain.profile.TerminalSettings
+import dev.ilgax.crushmobile.domain.terminal.SshTerminalLauncher
+import dev.ilgax.crushmobile.domain.terminal.TerminalHost
+import dev.ilgax.crushmobile.domain.terminal.TerminalScreenFactory
+import kotlinx.coroutines.flow.first
 import dev.ilgax.crushmobile.domain.workspace.WorkspaceSession
 import dev.ilgax.crushmobile.transport.FileKeyIdentity
 import dev.ilgax.crushmobile.transport.HostKeyPrompt
@@ -85,6 +90,9 @@ public class ConnectionDeps(
     public val seen: SeenStore? = null,
     /** What a prompt sent while the agent is working does (D67), read at each send. */
     public val busyPromptMode: () -> dev.ilgax.crushmobile.domain.chat.BusyPromptMode = { dev.ilgax.crushmobile.domain.chat.BusyPromptMode.Queue },
+    /** The agent's terminals on this device (D66): the setting and the emulator behind the panel; null turns the feature off. */
+    public val terminalSettings: TerminalSettings? = null,
+    public val terminalScreens: TerminalScreenFactory? = null,
 )
 
 /**
@@ -342,12 +350,17 @@ public class ServerConnection(
 
     /** Opens the workspace at [path] (a path on the server) and waits for its event stream. */
     public suspend fun openWorkspace(path: String, permissionMode: String? = null): WorkspaceSession {
+        val hostTerminals = deps.terminalScreens != null && deps.terminalSettings?.onDevice?.first() == true
         val conn = WorkspaceConnection(
             api, checkNotNull(eventsOrNull) { "not connected" }, path, scope,
             permissionMode = permissionMode, agentInit = AgentInit.Interactive,
             network = deps.network,
             onNetworkAction = { if (it == NetworkAction.DropAndReconnect) withContext(Dispatchers.IO) { dropSessionForNetworkChange() } },
+            hostTerminals = { hostTerminals },
         )
+        val terminals = if (hostTerminals) {
+            TerminalHost(SshTerminalLauncher(transport), deps.terminalScreens!!, scope, workingDir = { path })
+        } else null
         val socket = checkNotNull(socketPath) { "not connected" }
         val session = WorkspaceSession(conn, api, scope, files = { ws ->
             val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
@@ -355,7 +368,7 @@ public class ServerConnection(
         }, commandFiles = { ws ->
             val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
             SshCommandFileSource(launcher, socket) { ws.workspace.value?.dataDir to ws.path }
-        }, offline = OfflineBinding(profile.id, deps.outbox, deps.drafts, deps.snapshots, deps.seen), busyPromptMode = deps.busyPromptMode)
+        }, offline = OfflineBinding(profile.id, deps.outbox, deps.drafts, deps.snapshots, deps.seen), busyPromptMode = deps.busyPromptMode, terminals = terminals)
         // Subscribe to events before the stream attaches: the flow has no replay.
         session.start()
         try {

@@ -1,5 +1,6 @@
 package dev.ilgax.crushmobile.feature.chat
 
+import dev.ilgax.crushmobile.domain.terminal.TerminalCardText
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -79,7 +80,7 @@ private fun JsonObject?.num(k: String): Long? = (this?.get(k) as? JsonPrimitive)
 private fun JsonObject?.bool(k: String): Boolean = (this?.get(k) as? JsonPrimitive)?.contentOrNull == "true"
 
 internal fun toolTitle(name: String): String = when (name) {
-    "bash" -> "Bash"; "view" -> "View"; "edit", "multiedit" -> "Edit"; "write" -> "Write"
+    "bash" -> "Bash"; "terminal" -> "Terminal"; "view" -> "View"; "edit", "multiedit" -> "Edit"; "write" -> "Write"
     "ls" -> "List"; "grep" -> "Grep"; "glob" -> "Glob"; "fetch" -> "Fetch"; "web_fetch" -> "Web fetch"
     "web_search" -> "Web search"; "agentic_fetch" -> "Agentic fetch"; "download" -> "Download"
     "agent" -> "Agent"; "agent_dispatch" -> "Dispatch"; "agent_send" -> "Agent send"; "agent_stop" -> "Agent stop"; "agent_status" -> "Agent status"
@@ -109,6 +110,13 @@ private fun subtitle(tool: ToolItem, root: String?): String {
             cwdHint(root, dir, p.str("command").orEmpty())?.let { parts += "cwd $it" }
             if (p.bool("run_in_background") || tool.meta.bool("background")) parts += "background"
             p.num("auto_background_after")?.let { parts += "auto-background ${it}s" }
+        }
+        "terminal" -> {
+            val m = tool.meta
+            val action = m.str("action") ?: p.str("action")
+            action?.let { parts += TerminalCardText.actionLabel(it) }
+            (m.str("session_id") ?: p.str("session_id"))?.let { parts += "ID $it" }
+            TerminalCardText.detail(p, m).takeIf { it.isNotEmpty() }?.let { parts += it }
         }
         "view" -> { p.num("offset")?.let { parts += "offset $it" }; p.num("limit")?.let { parts += "limit $it" } }
         "fetch", "web_fetch", "agentic_fetch", "download" -> { p.str("format")?.let { parts += it }; p.num("timeout")?.let { parts += "timeout ${it}s" } }
@@ -264,6 +272,7 @@ private fun ToolBody(tool: ToolItem, root: String?) {
             if (output.isNotBlank() && output != "no output") CodeBox(output.trimEnd(), 280.dp)
             tool.meta.str("shell_id")?.let { Text("Job $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        "terminal" -> if (out.isNotBlank()) CodeBox(out.trimEnd(), 280.dp)
         "job_output", "job_kill", "job_list" -> {
             (tool.meta.str("command") ?: p.str("command"))?.let { Text(it, style = CodeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             if (out.isNotBlank()) CodeBox(out, 280.dp)
