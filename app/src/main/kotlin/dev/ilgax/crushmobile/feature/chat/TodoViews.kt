@@ -47,6 +47,10 @@ internal fun todoPillLabel(todos: List<Todo>): String? {
     return "To-Do ${todos.count { it.status == TodoStatus.COMPLETED }}/${todos.size}"
 }
 
+/** The task being worked on, as the TUI's pill shows it (`pills.go` todoPill): the first in-progress todo's `active_form`, else its content. */
+internal fun todoPillTask(todos: List<Todo>): String? =
+    todos.firstOrNull { it.status == TodoStatus.IN_PROGRESS }?.let { it.activeForm.ifBlank { it.content } }?.takeIf { it.isNotBlank() }
+
 /** The todos a `todos` tool call carries (its input JSON), empty when it cannot be read. */
 internal fun parseTodosInput(input: String): List<Todo> = try {
     val arr = Json.parseToJsonElement(input).jsonObject["todos"] as? JsonArray ?: JsonArray(emptyList())

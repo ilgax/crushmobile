@@ -16,6 +16,10 @@ public data class ModelInfo(
     val vision: Boolean = false,
     val audio: Boolean = false,
     val maxAttachments: Int = 0,
+    /** The context window of the model (0 = unknown); the session's context percentage is measured against it. */
+    val contextWindow: Long = 0L,
+    /** The TUI sidebar's reasoning line ("Reasoning High", "Thinking On"); null for a model that cannot reason. */
+    val reasoning: String? = null,
 )
 
 /** Everything the chat screen shows about one session. */

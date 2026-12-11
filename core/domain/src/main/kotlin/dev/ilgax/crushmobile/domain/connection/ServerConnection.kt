@@ -396,6 +396,9 @@ public class ServerConnection(
         transportOrNull = null; apiOrNull = null; eventsOrNull = null; socketPath = null
     }
 
+    /** The app is in the foreground or not; the workspaces poll the git branch less often in the background. */
+    public fun setFocused(focused: Boolean) { synchronized(workspaces) { workspaces.toList() }.forEach { it.setFocused(focused) } }
+
     /** The paths of the workspaces opened through this connection, in opening order. */
     public fun openPaths(): List<String> = synchronized(workspaces) { workspaces.map { it.path } }
 

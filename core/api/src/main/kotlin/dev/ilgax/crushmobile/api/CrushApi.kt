@@ -127,7 +127,8 @@ public enum class Route(public val method: String, public val template: String) 
     PROJECT_INIT_PROMPT("GET", "/v1/workspaces/{id}/project/init-prompt"),
     READ_SKILL("POST", "/v1/workspaces/{id}/skills/read"),
     MCP_PROMPTS("GET", "/v1/workspaces/{id}/mcp/prompts"),
-    MCP_GET_PROMPT("POST", "/v1/workspaces/{id}/mcp/get-prompt");
+    MCP_GET_PROMPT("POST", "/v1/workspaces/{id}/mcp/get-prompt"),
+    GIT_BRANCH("GET", "/v1/workspaces/{id}/git/branch");
 
     /** True for `/v1/workspaces/{id}...` (everything except creating a workspace). */
     public val isWorkspaceScoped: Boolean get() = template.startsWith("/v1/workspaces/{id}")
@@ -654,6 +655,15 @@ public class CrushApi(
      */
     public suspend fun lspDiagnosticCounts(workspaceId: String, lsp: String): LSPDiagnosticCounts =
         call(Route.LSP_DIAGNOSTIC_COUNTS, mapOf("id" to workspaceId, "lsp" to lsp), serializer = LSPDiagnosticCounts.serializer())
+
+    // ---- git ------------------------------------------------------------
+
+    /**
+     * The branch checked out in the workspace's directory (`git/branch`); empty when it is not a Git repository or HEAD is
+     * detached. The TUI polls this (`ui.go` fetchGitBranch) as there is no event for it.
+     */
+    public suspend fun gitBranch(workspaceId: String): String =
+        call(Route.GIT_BRANCH, mapOf("id" to workspaceId), serializer = dev.ilgax.crushmobile.api.model.GitBranchResponse.serializer()).branch
 
     // ---- permissions & questions ---------------------------------------
 

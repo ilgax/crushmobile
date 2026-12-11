@@ -226,7 +226,7 @@ internal fun Composer(
         if (queued > 0 || todoLabel != null) {
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (queued > 0) ComposerPill("$queued queued", { sheet = ComposerSheet.Queue })
-                if (todoLabel != null) ComposerPill(todoLabel, { sheet = ComposerSheet.Todos })
+                if (todoLabel != null) TodoPill(todoLabel, todoPillTask(state.todos), { sheet = ComposerSheet.Todos }, Modifier.weight(1f, fill = false))
             }
         }
         state.compaction?.let { CompactionPill(it) }
@@ -358,6 +358,26 @@ internal fun ComposerPill(text: String, onClick: () -> Unit, modifier: Modifier 
             .padding(horizontal = 12.dp, vertical = 6.dp),
         style = MonoLabel.copy(letterSpacing = 0.2.sp), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
+}
+
+/** The to-do pill: a spinner, "To-Do c/t" and the task in progress (`active_form`), as the TUI's pill (D73). */
+@Composable
+internal fun TodoPill(label: String, task: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (task != null) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = MaterialTheme.crush.busy)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label, style = MonoLabel.copy(letterSpacing = 0.2.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        if (task != null) Text(
+            "  $task", Modifier.weight(1f, fill = false), style = MonoLabel.copy(letterSpacing = 0.2.sp), color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**

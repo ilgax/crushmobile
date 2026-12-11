@@ -110,6 +110,13 @@ public class ChatController internal constructor(
 
     public fun reportWarning(text: String) { _state.update { it.copy(error = text) } }
 
+    /** Re-reads the model the session runs on (it can be changed from the session settings); a failed read keeps what is shown. */
+    public suspend fun refreshModel() {
+        val sessionId = sid ?: return
+        val agent = runCatching { connection.withWorkspace { api.getAgentSession(it, sessionId) } }.getOrNull() ?: return
+        _state.update { it.copy(model = modelOf(agent) ?: it.model) }
+    }
+
     /** (Re)loads messages and the session's busy flag and model. */
     public suspend fun load() {
         val sessionId = sid ?: return
@@ -488,7 +495,8 @@ public class ChatController internal constructor(
             val caps = (model as? JsonObject)?.get("capabilities") as? JsonObject
             fun flag(k: String) = (caps?.get(k) as? JsonPrimitive)?.contentOrNull == "true"
             val max = ((model as? JsonObject)?.get("max_attachments") as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
-            return ModelInfo(name, sel?.provider?.takeIf { it.isNotBlank() }, flag("vision"), flag("audio"), max)
+            val window = ((model as? JsonObject)?.get("context_window") as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+            return ModelInfo(name, sel?.provider?.takeIf { it.isNotBlank() }, flag("vision"), flag("audio"), max, window, ReasoningLabel.of(model, sel))
         }
     }
 }

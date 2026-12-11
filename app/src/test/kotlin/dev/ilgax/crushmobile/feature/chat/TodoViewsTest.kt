@@ -20,4 +20,10 @@ class TodoViewsTest {
         assertEquals(emptyList<Todo>(), parseTodosInput("{not json"))
         assertEquals(emptyList<Todo>(), parseTodosInput("{}"))
     }
+
+    @Test fun `the pill names the task in progress by its active form`() {
+        assertEquals("Writing", todoPillTask(listOf(Todo("Done", "completed", "Doing"), Todo("Write", "in_progress", "Writing"), Todo("Next", "in_progress", "Nexting"))))
+        assertEquals("Write", todoPillTask(listOf(Todo("Write", "in_progress", ""))))
+        assertNull(todoPillTask(listOf(Todo("Write", "pending", "Writing"))))
+    }
 }

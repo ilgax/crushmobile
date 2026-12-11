@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ilgax.crushmobile.api.model.MCPClientInfo
 import dev.ilgax.crushmobile.api.model.SkillInfo
 import dev.ilgax.crushmobile.domain.settings.Restart
@@ -53,7 +54,9 @@ fun McpSkillsPage(env: SettingsEnv) {
         states = runCatching { env.session.withApi { a, id -> a.mcpStates(id) } }.getOrDefault(emptyMap())
         skills = runCatching { env.session.withApi { a, id -> a.listSkills(id) } }.getOrDefault(emptyList())
     }
-    LaunchedEffect(env.config) { load() }
+    // Live (D73): an MCP or skills event changes the shared status, which reloads these lists.
+    val live by env.session.details.collectAsStateWithLifecycle()
+    LaunchedEffect(env.config, live.mcps, live.skills) { load() }
 
     GroupHeader("MCP servers running")
     val loaded = states.values.filter { it.loaded() }

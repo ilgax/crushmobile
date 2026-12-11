@@ -16,7 +16,12 @@ class AppForeground @Inject constructor(
 ) {
     fun install() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) {
+                connections.connections.value.values.forEach { it.setFocused(false) }
+            }
+
             override fun onStart(owner: LifecycleOwner) {
+                connections.connections.value.values.forEach { it.setFocused(true) }
                 connections.connections.value.values.forEach { c -> scope.launch { runCatching { c.checkAlive() } } }
             }
         })

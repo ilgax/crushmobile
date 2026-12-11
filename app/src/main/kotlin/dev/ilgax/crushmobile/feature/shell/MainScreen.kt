@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MainScreen(vm: AppViewModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    val details = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val profile by vm.selectedProfile.collectAsStateWithLifecycle()
     val connState by vm.connectionState.collectAsStateWithLifecycle()
@@ -91,20 +92,41 @@ fun MainScreen(vm: AppViewModel) {
         changedFiles, (workspace as? WorkspaceUi.Open)?.session?.path, onDismiss = { showFiles = false },
     )
 
-    var deleteTitle by remember { mutableStateOf<String?>(null) }
-    deleteTitle?.let { t ->
-        ConfirmDeleteSessionDialog(
-            t,
-            onConfirm = { sessionId?.let(vm::deleteSession); deleteTitle = null }, onDismiss = { deleteTitle = null },
-        )
-    }
-
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    BackHandler(enabled = details.isOpen) { scope.launch { details.close() } }
+
+    val openWs = (workspace as? WorkspaceUi.Open)?.session
+    val hasDetails = openWs != null && sessionId != null && chat != null && connState is ConnectionState.Connected
+    // The details drawer (D73) is the left drawer mirrored: a right-to-left layout around it, content and sheet put back to left-to-right.
+    val ltr = androidx.compose.ui.unit.LayoutDirection.Ltr
+    val detailsTitle = openWs?.sessions?.collectAsStateWithLifecycle()?.value?.firstOrNull { it.id == sessionId }?.title?.ifBlank { null } ?: "New session"
+    val workspaceDetails = openWs?.details?.collectAsStateWithLifecycle()?.value
 
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = { AppDrawer(vm, drawerOpen = drawer.currentValue != DrawerValue.Closed || drawer.targetValue != DrawerValue.Closed, closeDrawer = { scope.launch { drawer.close() } }) },
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
+        ModalNavigationDrawer(
+            drawerState = details,
+            // Swiping from the right edge only where it cannot clash with the terminal's own gestures.
+            gesturesEnabled = hasDetails && tab == Tab.Chat || details.isOpen,
+            drawerContent = {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides ltr) {
+                    if (openWs != null && sessionId != null) {
+                        val folder = FolderLabels.of((profile?.recentWorkspaces.orEmpty() + openWs.path).distinct())[openWs.path] ?: openWs.path
+                        SessionDetailsDrawer(
+                            openWs, sessionId!!, detailsTitle, folder, chatState,
+                            open = details.currentValue != DrawerValue.Closed || details.targetValue != DrawerValue.Closed,
+                            onSettings = { vm.openSessionSettings(sessionId!!) }, onFiles = { scope.launch { details.close() }; showFiles = true },
+                            onRefreshModel = { scope.launch { chat?.refreshModel() } },
+                            close = { scope.launch { details.close() } },
+                        )
+                    }
+                }
+            },
+        ) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides ltr) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             // The chat composer handles the navigation bar and keyboard insets itself.
@@ -131,10 +153,18 @@ fun MainScreen(vm: AppViewModel) {
                             if (ws != null) {
                                 val folder = FolderLabels.of((profile?.recentWorkspaces.orEmpty() + ws.path).distinct())[ws.path] ?: ws.path
                                 Text(sessionTitle ?: "New session", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    listOfNotNull(folder, profile?.name).joinToString(" \u00b7 "),
-                                    style = MonoLabel.copy(letterSpacing = 0.sp, fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
+                                // D73: "folder · branch · connection" as the TUI header, then the LSP diagnostics in red when there are any.
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        listOfNotNull(folder, workspaceDetails?.gitBranch?.ifEmpty { null }, profile?.name).joinToString(" \u00b7 "),
+                                        Modifier.weight(1f, fill = false),
+                                        style = MonoLabel.copy(letterSpacing = 0.sp, fontSize = 11.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val lspErrors = workspaceDetails?.lspErrorCount ?: 0
+                                    if (lspErrors > 0) Text(
+                                        " \u00b7 E$lspErrors", style = MonoLabel.copy(letterSpacing = 0.sp, fontSize = 11.sp), color = MaterialTheme.colorScheme.error, maxLines = 1,
+                                    )
+                                }
                             } else {
                                 Text(profile?.name ?: "Crush", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -145,11 +175,10 @@ fun MainScreen(vm: AppViewModel) {
                             ModeSwitch(tab, vm::selectTab)
                         }
                         val open = ws as? WorkspaceUi.Open
-                        if (open != null && sessionId != null) SessionMenuButton(
-                            open.session, sessionId!!, busy = chatState?.busy == true, onSettings = { vm.openSessionSettings(sessionId!!) },
-                            onFiles = { showFiles = true },
-                            onDelete = { deleteTitle = sessionTitle ?: "New session" },
-                        )
+                        if (open != null && sessionId != null) {
+                            val (percent, estimated) = rememberContextPercent(open.session, sessionId!!, chatState)
+                            SessionMenuButton(percent, estimated, onClick = { scope.launch { details.open() } })
+                        }
                     },
                 )
             },
@@ -193,6 +222,9 @@ fun MainScreen(vm: AppViewModel) {
                     }
                 }
             }
+        }
+        }
+        }
         }
     }
 }

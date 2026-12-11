@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import dev.ilgax.crushmobile.api.WorkspaceConnection.State as ConnState
 import kotlinx.coroutines.launch
@@ -255,6 +256,68 @@ public class WorkspaceSession internal constructor(
     public suspend fun mcpPromptText(prompt: MCPPrompt, args: Map<String, String>): String =
         connection.withWorkspace { api.mcpGetPrompt(it, prompt.clientId, prompt.promptId, args) }
 
+    // ---- details drawer status: LSP, MCP, skills, git branch ----
+
+    private val _details = MutableStateFlow(WorkspaceStatus())
+
+    /** LSP servers, MCP servers, skills and the git branch, live from events and polls; what the details drawer and the top bar show. */
+    public val details: StateFlow<WorkspaceStatus> = _details.asStateFlow()
+
+    @Volatile private var focused = true
+    private var gitJob: Job? = null
+    private val lspRefresh = Coalesced(scope) { refreshLsps() }
+    private val mcpRefresh = Coalesced(scope) { refreshMcps() }
+    private val skillsRefresh = Coalesced(scope) { refreshSkills() }
+    private val gitRefresh = Coalesced(scope) { refreshGitBranch() }
+
+    /** The app went to the background or came back: the branch poll slows down or runs at once (`ui.go`: focus events). */
+    public fun setFocused(value: Boolean) {
+        val regained = value && !focused
+        focused = value
+        if (regained) { gitRefresh.request(); refreshStatus() }
+    }
+
+    /** Re-reads LSP, MCP and skills (the TUI's TTL backstop for events lost with the stream); also run when the drawer opens. */
+    public fun refreshStatus() { lspRefresh.request(); mcpRefresh.request(); skillsRefresh.request() }
+
+    private suspend fun refreshLsps() {
+        val info = runCatching { connection.withWorkspace { api.listLsps(it) } }.getOrNull() ?: return
+        val counts = HashMap<String, dev.ilgax.crushmobile.api.model.LSPDiagnosticCounts>()
+        for (name in info.values.map { it.name }.filter { it.isNotBlank() }) {
+            runCatching { connection.withWorkspace { api.lspDiagnosticCounts(it, name) } }.getOrNull()?.let { counts[name] = it }
+        }
+        _details.update { it.copy(lsps = StatusReducer.lsps(info, counts)) }
+    }
+
+    private suspend fun refreshMcps() {
+        val states = runCatching { connection.withWorkspace { api.mcpStates(it) } }.getOrNull() ?: return
+        _details.update { it.copy(mcps = StatusReducer.mcps(states)) }
+    }
+
+    /** Skills the server lists plus the failed ones the last `skills_event` named. */
+    private suspend fun refreshSkills() {
+        val loaded = runCatching { connection.withWorkspace { api.listSkills(it) } }.getOrNull() ?: return
+        _details.update { it.copy(skills = StatusReducer.skills(loaded, skillStates)) }
+    }
+
+    @Volatile private var skillStates: List<dev.ilgax.crushmobile.api.model.SkillState> = emptyList()
+
+    /** A failed read keeps whatever the last poll reported. */
+    private suspend fun refreshGitBranch() {
+        val branch = runCatching { connection.withWorkspace { api.gitBranch(it) } }.getOrNull() ?: return
+        _details.update { if (it.gitBranch == branch) it else it.copy(gitBranch = branch) }
+    }
+
+    private fun startGitPoll() {
+        gitJob?.cancel()
+        gitJob = scope.launch {
+            while (true) {
+                if (connection.state.value == ConnState.Connected) refreshGitBranch()
+                delay(GitBranchPoll.delayMs(focused))
+            }
+        }
+    }
+
     private var eventsJob: Job? = null
     private var errorJob: Job? = null
     private var credentialJob: Job? = null
@@ -285,7 +348,7 @@ public class WorkspaceSession internal constructor(
         }
     }
 
-    internal fun stop() { terminals?.killAll(); eventsJob?.cancel(); errorJob?.cancel(); outboxJob?.cancel(); credentialJob?.cancel() }
+    internal fun stop() { gitJob?.cancel(); terminals?.killAll(); eventsJob?.cancel(); errorJob?.cancel(); outboxJob?.cancel(); credentialJob?.cancel() }
 
     // ---- offline: outbox, drafts, snapshots (D58) ----
 
@@ -358,6 +421,8 @@ public class WorkspaceSession internal constructor(
         runCatching { settings.reloadScopes() }
         offline?.let { o -> o.seen?.let { st -> runCatching { tracker.loadSeen(st.load(o.connectionId, path)) } } }
         runCatching { refreshSessions() }
+        startGitPoll()
+        refreshStatus()
     }
 
     private fun closeCredential(id: String) {
@@ -411,7 +476,12 @@ public class WorkspaceSession internal constructor(
             is CrushEvent.TerminalCallRequested -> terminals?.handle(e.call) { id, r -> answerTerminal(id, r) }
             is CrushEvent.UpdateAvailableEvent -> _update.value = e.update
             is CrushEvent.ConfigChangedEvent -> runCatching { refreshConfig() }
+            // The event shows at once; the TUI then re-reads the states, as there is no replay for a missed one.
+            is CrushEvent.LspChanged -> { _details.update { it.copy(lsps = StatusReducer.applyLsp(it.lsps, e.action, e.event)) }; lspRefresh.request() }
+            is CrushEvent.McpChanged -> { _details.update { it.copy(mcps = StatusReducer.applyMcp(it.mcps, e.action, e.event)) }; mcpRefresh.request() }
+            is CrushEvent.SkillsChanged -> { skillStates = e.event.states; skillsRefresh.request() }
             is CrushEvent.Reconnected -> {
+                refreshStatus(); gitRefresh.request()
                 tracker.clearNeeds()
                 runCatching { refreshSessions() }
                 runCatching { refreshConfig() }
@@ -537,11 +607,37 @@ public class WorkspaceSession internal constructor(
     }
 
     public suspend fun close() {
+        gitJob?.cancelAndJoin()
         terminals?.killAll()
         eventsJob?.cancelAndJoin()
         errorJob?.cancelAndJoin()
         outboxJob?.cancelAndJoin()
         connection.close()
+    }
+}
+
+/**
+ * Runs [block] off the caller; requests that arrive while it runs are folded into one more run (the TUI's
+ * `requestLSPRefresh`: in-flight + queued flag), so a burst of events costs at most two reads.
+ */
+internal class Coalesced(private val scope: CoroutineScope, private val block: suspend () -> Unit) {
+    private val lock = Any()
+    private var running = false
+    private var queued = false
+
+    fun request() {
+        synchronized(lock) { if (running) { queued = true; return }; running = true }
+        scope.launch {
+            var clean = false
+            try {
+                while (true) {
+                    block()
+                    synchronized(lock) { if (!queued) { running = false; clean = true; return@launch }; queued = false }
+                }
+            } finally {
+                if (!clean) synchronized(lock) { running = false; queued = false }
+            }
+        }
     }
 }
 
