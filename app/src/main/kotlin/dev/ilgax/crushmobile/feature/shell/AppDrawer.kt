@@ -20,11 +20,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -271,33 +273,46 @@ private fun WorkspaceList(p: ConnectionProfile, workspace: WorkspaceUi?, vm: App
     SettingsGroup("Folders", Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
         val labels = remember(recents) { FolderLabels.of(recents) }
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-        recents.forEachIndexed { i, path ->
-            val sel = workspace?.path == path
+        val current = workspace?.path
+        if (current != null) {
             var menu by remember { mutableStateOf(false) }
-            if (i > 0) GroupDivider(16.dp)
+            var switch by remember { mutableStateOf(false) }
             Row(
                 Modifier.fillMaxWidth()
-                    .background(if (sel) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
-                    .combinedClickable(onClick = { vm.openWorkspace(path); closeDrawer() }, onLongClick = { menu = true })
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .combinedClickable(onClick = {}, onLongClick = { menu = true })
                     .padding(start = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    labels[path] ?: path, Modifier.weight(1f).padding(vertical = 12.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                IconButton({ menu = true }, Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.MoreVert, "Folder menu", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+                Box(Modifier.weight(1f)) {
+                    Text(
+                        labels[current] ?: current, Modifier.padding(vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("Project settings") }, { menu = false; vm.openProjectSettings(path); closeDrawer() })
-                        DropdownMenuItem({ Text("Copy path") }, { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(path)) })
+                        DropdownMenuItem({ Text("Project settings") }, { menu = false; vm.openProjectSettings(current); closeDrawer() })
+                        DropdownMenuItem({ Text("Copy path") }, { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(current)) })
+                    }
+                }
+                IconButton({ switch = true }, Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.KeyboardArrowDown, "Change folder", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+                    DropdownMenu(switch, { switch = false }) {
+                        recents.forEach { path ->
+                            DropdownMenuItem(
+                                { Text(labels[path] ?: path, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                { switch = false; vm.openWorkspace(path); closeDrawer() },
+                                trailingIcon = if (path == current) ({ Icon(Icons.Filled.Check, null) }) else null,
+                            )
+                        }
+                        if (recents.isNotEmpty()) HorizontalDivider()
+                        DropdownMenuItem({ Text("Open folder…") }, { switch = false; onOpenFolder() })
                     }
                 }
             }
+        } else {
+                TextButton(onOpenFolder, Modifier.padding(horizontal = 4.dp)) { Text("Open folder…") }
         }
-        if (recents.isNotEmpty()) GroupDivider(16.dp)
-        TextButton(onOpenFolder, Modifier.padding(horizontal = 4.dp)) { Text("Open folder…") }
     }
 }
 
