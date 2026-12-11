@@ -22,6 +22,7 @@ private class Mem : OutboxStore {
     override suspend fun remove(id: String) { state.value = state.value.filterNot { it.id == id } }
     override suspend fun markFailed(id: String, error: String) { state.value = state.value.map { if (it.id == id) it.copy(error = error) else it } }
     override suspend fun retry(id: String) { state.value = state.value.map { if (it.id == id) it.copy(error = null) else it } }
+    override suspend fun bindNew(connectionId: String, workspace: String, sessionId: String) {}
     override suspend fun readAttachments(item: OutboxItem): List<PendingAttachment> = emptyList()
 }
 

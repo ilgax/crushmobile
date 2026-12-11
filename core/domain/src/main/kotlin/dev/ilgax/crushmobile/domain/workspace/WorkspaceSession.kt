@@ -40,7 +40,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -290,6 +293,11 @@ public class WorkspaceSession internal constructor(
     @Volatile private var sessionsLoaded = false
     private val sessionsDebounce = Debouncer(scope, SNAPSHOT_DEBOUNCE_MS)
 
+    private val _createdByOutbox = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    /** A session the outbox made for a first message written without one (the landing chat); the open landing chat adopts it. */
+    public val createdByOutbox: SharedFlow<String> = _createdByOutbox.asSharedFlow()
+
     /** The outbox as the chat of this workspace files prompts in; null without a store. */
     private fun chatOutbox(): ChatOutbox? = offline?.outbox?.let { ChatOutbox(it, offline.connectionId, path) }
 
@@ -328,7 +336,10 @@ public class WorkspaceSession internal constructor(
                         }
                         val ready = try { connection.withWorkspace { api.getAgent(it) }.isReady } catch (e: IOException) { false }
                         if (!ready) { delay(OUTBOX_RETRY_MS); continue }
-                        val out = flusher.flush(o.connectionId, path, { sid -> _sessions.value.any { it.id == sid } }) { item, atts ->
+                        val out = flusher.flush(
+                            o.connectionId, path, { sid -> _sessions.value.any { it.id == sid } },
+                            create = { createSession(NEW_SESSION_TITLE).id.also { _createdByOutbox.tryEmit(it) } },
+                        ) { item, atts ->
                             connection.withWorkspace { api.sendPrompt(it, item.sessionId, item.id, item.prompt, atts.map { a -> a.toWire() }, item.hidden) }
                         }
                         if (out == OutboxFlusher.Outcome.Done) break
@@ -496,6 +507,35 @@ public class WorkspaceSession internal constructor(
         return chat
     }
 
+    /**
+     * The landing state of a new session (the TUI's `newSession`, `internal/ui/model/ui.go`): a chat with no session on
+     * the server. Nothing is created until the first send (`ensureSession`), which makes the session titled "New Session"
+     * and sends into it; leaving the chat unused leaves nothing behind.
+     */
+    public suspend fun openNewChat(): ChatController {
+        val snaps = offline?.snapshots
+        tracker.view(null)
+        val chat = ChatController(
+            connection, api, null, scope, modes, chatOutbox(),
+            snaps?.let { st -> { snap -> st.saveTranscript(offline.connectionId, path, snap) } },
+            busyPromptMode, createSession = { startSession().id },
+        )
+        chat.start()
+        // As the TUI's `newSession` resets plan mode; a mode another client set is kept.
+        runCatching { modes.refresh() }
+        modes.resetForSession(false)
+        return chat
+    }
+
+    /** Makes the session of a landing chat and makes it the one this client is looking at. */
+    private suspend fun startSession(): Session {
+        val s = createSession(NEW_SESSION_TITLE)
+        tracker.view(s.id)
+        // Not fatal: the connection repeats it on reconnect, prompts just may not be routed here until then.
+        try { connection.setCurrentSession(s.id) } catch (_: IOException) { }
+        return s
+    }
+
     public suspend fun close() {
         terminals?.killAll()
         eventsJob?.cancelAndJoin()
@@ -509,6 +549,7 @@ public class WorkspaceSession internal constructor(
 private const val SNAPSHOT_DEBOUNCE_MS = 2_000L
 private const val SEEN_DEBOUNCE_MS = 1_000L
 private const val OUTBOX_RETRY_MS = 3_000L
+private const val NEW_SESSION_TITLE = "New Session"
 
 internal const val HYPER_PROVIDER_ID: String = "hyper"
 internal const val PRISM_MODEL_ID: String = "prism"

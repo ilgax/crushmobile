@@ -3,6 +3,7 @@ package dev.ilgax.crushmobile.data
 import dev.ilgax.crushmobile.api.CrushJson
 import dev.ilgax.crushmobile.domain.chat.PendingAttachment
 import dev.ilgax.crushmobile.domain.offline.AttachmentMissingException
+import dev.ilgax.crushmobile.domain.offline.ChatOutbox
 import dev.ilgax.crushmobile.domain.offline.OutboxAttachment
 import dev.ilgax.crushmobile.domain.offline.OutboxItem
 import dev.ilgax.crushmobile.domain.offline.OutboxStore
@@ -70,6 +71,16 @@ public class FileOutboxStore(
 
     override suspend fun markFailed(id: String, error: String) {
         lock.withLock { withContext(Dispatchers.IO) { persist(_items.value.map { if (it.id == id) it.copy(error = error) else it }) } }
+    }
+
+    override suspend fun bindNew(connectionId: String, workspace: String, sessionId: String) {
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                persist(_items.value.map {
+                    if (it.connectionId == connectionId && it.workspace == workspace && it.sessionId == ChatOutbox.NEW) it.copy(sessionId = sessionId) else it
+                })
+            }
+        }
     }
 
     override suspend fun retry(id: String) {

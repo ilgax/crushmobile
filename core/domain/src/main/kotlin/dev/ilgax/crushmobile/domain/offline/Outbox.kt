@@ -49,6 +49,12 @@ public interface OutboxStore {
 
     public suspend fun markFailed(id: String, error: String)
 
+    /**
+     * Durably rewrites the items of [connectionId]/[workspace] filed under [ChatOutbox.NEW] to [sessionId], once the
+     * session they wait for exists, so a retry after a dropped send reuses it.
+     */
+    public suspend fun bindNew(connectionId: String, workspace: String, sessionId: String)
+
     /** Clears a failure so the item is sent again. */
     public suspend fun retry(id: String)
 
@@ -76,20 +82,28 @@ public class OutboxFlusher(private val store: OutboxStore) {
         connectionId: String,
         workspace: String,
         sessionExists: (String) -> Boolean,
+        create: suspend () -> String = { throw IOException("no session can be created") },
         send: suspend (OutboxItem, List<PendingAttachment>) -> Unit,
     ): Outcome {
         val blocked = HashSet<String>()
+        // Items of [ChatOutbox.NEW] (written before the first message made a session) share the one session made for them.
+        var created: String? = null
         for (item in store.items.value) {
             if (item.connectionId != connectionId || item.workspace != workspace) continue
             if (item.sessionId in blocked) continue
             if (item.failed) { blocked += item.sessionId; continue }
-            if (!sessionExists(item.sessionId)) {
+            val fresh = item.sessionId == ChatOutbox.NEW
+            if (!fresh && !sessionExists(item.sessionId)) {
                 store.markFailed(item.id, "The session no longer exists")
                 blocked += item.sessionId
                 continue
             }
             try {
-                send(item, store.readAttachments(item))
+                val atts = store.readAttachments(item)
+                if (fresh) {
+                    val sid = created ?: create().also { store.bindNew(connectionId, workspace, it); created = it }
+                    send(item.copy(sessionId = sid), atts)
+                } else send(item, atts)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AttachmentMissingException) {
@@ -119,6 +133,11 @@ public class OutboxFlusher(private val store: OutboxStore) {
 
 /** The outbox as one chat sees it: where its prompts are filed. */
 public class ChatOutbox(public val store: OutboxStore, public val connectionId: String, public val workspace: String) {
+    public companion object {
+        /** The session id of a prompt filed before its session exists (the first message of a new session); the flush creates the session. */
+        public const val NEW: String = ""
+    }
+
     public fun items(sessionId: String): List<OutboxItem> =
         store.items.value.filter { it.connectionId == connectionId && it.workspace == workspace && it.sessionId == sessionId }
 

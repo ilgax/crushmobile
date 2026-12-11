@@ -21,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
@@ -231,6 +233,28 @@ class ServerConnectionE2ETest {
         val chat = ws.openChat(s.id)
         assertTrue(chat.state.value.loaded)
         ws.deleteSession(s.id)
+        ws.close()
+    }
+
+    @Test
+    fun `a new session exists on the server only after the first send (D71)`() = runBlocking<Unit> {
+        val e = env()
+        val c = connection(profile(e), deps(e, Prompter()))
+        c.connect()
+        val ws = withTimeout(60_000) { c.openWorkspace(e.project.toString()) }
+        ws.refreshSessions()
+        val before = ws.sessions.value.map { it.id }.toSet()
+        val landing = ws.openNewChat()
+        assertNull(landing.sessionId.value)
+        assertTrue(landing.state.value.loaded, "the landing state is shown at once")
+        ws.refreshSessions()
+        assertEquals(before, ws.sessions.value.map { it.id }.toSet(), "opening the landing state makes no session")
+        landing.send("hello")
+        val id = withTimeout(30_000) { landing.sessionId.filterNotNull().first() }
+        ws.refreshSessions()
+        assertEquals(before + id, ws.sessions.value.map { it.id }.toSet())
+        assertEquals("New Session", ws.sessions.value.single { it.id == id }.title)
+        assertEquals(id, landing.state.value.sessionId)
         ws.close()
     }
 

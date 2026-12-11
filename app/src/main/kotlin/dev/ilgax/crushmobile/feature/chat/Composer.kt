@@ -108,6 +108,8 @@ internal fun Composer(
     onSetDefaultMode: (dev.ilgax.crushmobile.domain.workspace.ModeAction) -> Unit,
     slash: SlashHost,
     drafts: dev.ilgax.crushmobile.domain.offline.SessionDrafts? = null,
+    /** The prompt of a first send whose session could not be made: put back into the box, then [onUnsentTaken]. */
+    unsent: dev.ilgax.crushmobile.domain.chat.UnsentPrompt? = null, onUnsentTaken: () -> Unit = {},
     pills: @Composable () -> Unit = {},
 ) {
     var text by rememberSaveable { mutableStateOf("") }
@@ -145,6 +147,13 @@ internal fun Composer(
             d.attachments.forEach { attachments += PendingAttachment(++nextId, it.name, it.mimeType, it.bytes) }
         }
         restored = true
+    }
+    LaunchedEffect(unsent) {
+        unsent?.let { u ->
+            text = if (text.isEmpty()) u.text else u.text + "\n" + text
+            u.attachments.forEach { attachments += PendingAttachment(++nextId, it.name, it.mimeType, it.bytes) }
+            onUnsentTaken()
+        }
     }
     val latestDraft = androidx.compose.runtime.rememberUpdatedState(Triple(restored, text, attachments.toList()))
     LaunchedEffect(drafts, restored, text, attachments.map { it.id }) {

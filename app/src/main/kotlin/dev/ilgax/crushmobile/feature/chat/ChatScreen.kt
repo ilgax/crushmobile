@@ -78,12 +78,16 @@ fun ChatScreen(
 ) {
     val scope = rememberCoroutineScope()
     val state by chat.state.collectAsStateWithLifecycle()
+    // Null in the landing state of a new session: the server has no session until the first send (D71).
+    val sessionId by chat.sessionId.collectAsStateWithLifecycle()
     val modes by chat.modes.collectAsStateWithLifecycle()
     val config by workspace.config.collectAsStateWithLifecycle()
     val choices = dev.ilgax.crushmobile.feature.crushsettings.rememberChoices(workspace, (config as? kotlinx.serialization.json.JsonObject)?.get("providers"))
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val toast = { msg: String -> android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show() }
-    val slash = rememberSlashHost(chat, workspace, state, modes, config, choices, onNewSession, onSessionSettings, onInitialize, toast)
+    // Landing state (no session yet): the TUI's model pick writes only the global large model (`saveModelPick` with no session id).
+    var pickingModel by remember { mutableStateOf(false) }
+    val slash = rememberSlashHost(chat, workspace, state, modes, config, choices, onNewSession, onSessionSettings, { pickingModel = true }, onInitialize, toast)
     val defaultMode = remember(config) { dev.ilgax.crushmobile.domain.workspace.DefaultMode.of(config) }
     val showTimestamps = remember(config) { dev.ilgax.crushmobile.domain.chat.ReplyTimestamps.enabled(config) }
     val agentError by workspace.agentError.collectAsStateWithLifecycle()
@@ -131,11 +135,13 @@ fun ChatScreen(
                 )
             }
         }
-        workspace.terminals?.let { dev.ilgax.crushmobile.feature.terminal.TerminalDock(it, chat.sessionId) }
-        val drafts = remember(workspace, chat.sessionId) { workspace.drafts(chat.sessionId) }
-        androidx.compose.runtime.key(chat.sessionId) {
+        sessionId?.let { sid -> workspace.terminals?.let { dev.ilgax.crushmobile.feature.terminal.TerminalDock(it, sid) } }
+        val drafts = remember(workspace, sessionId) { workspace.drafts(sessionId) }
+        // Keyed by the chat, not the session id, so the composer survives its first send making the session.
+        androidx.compose.runtime.key(chat) {
         Composer(
             state = state, enabled = agentError == null, drafts = drafts,
+            unsent = state.unsent, onUnsentTaken = chat::clearUnsent,
             model = state.model?.let { listOfNotNull(it.name, it.provider).joinToString(" · ") },
             cost = state.session?.cost?.takeIf { it > 0 },
             onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue, onWarn = chat::reportWarning,
@@ -163,6 +169,21 @@ fun ChatScreen(
         // A sub-agent's own transcript, pushed over the chat; Back pops (D53).
         stack.lastOrNull()?.let { id ->
             SubAgentPage(id, state, onBack = { stack.removeAt(stack.lastIndex) }) { items -> MessageList(items, streaming = state.busy) }
+        }
+    }
+    if (pickingModel) dev.ilgax.crushmobile.feature.crushsettings.ModelPickerDialog(
+        choices, dev.ilgax.crushmobile.feature.crushsettings.rememberRecentChoices(config, "large", choices), onDismiss = { pickingModel = false },
+    ) { m ->
+        pickingModel = false
+        val sel = dev.ilgax.crushmobile.api.model.SelectedModel(model = m.id, provider = m.provider, reasoningEffort = m.defaultEffort.ifBlank { null })
+        scope.launch {
+            toast(try {
+                workspace.withApi { a, id ->
+                    a.setPreferredModel(id, 0, "large", kotlinx.serialization.json.Json.encodeToJsonElement(dev.ilgax.crushmobile.api.model.SelectedModel.serializer(), sel))
+                    a.updateAgent(id)
+                }
+                "Large model changed to ${m.name}"
+            } catch (e: java.io.IOException) { e.message ?: "Could not change the model" })
         }
     }
     if (agentsSheet) AgentsSheet(dispatches, onOpen = { stack.add(it) }, onDismiss = { agentsSheet = false })
@@ -240,7 +261,7 @@ private fun rememberSlashHost(
     chat: ChatController, workspace: WorkspaceSession, state: dev.ilgax.crushmobile.domain.chat.ChatState,
     modes: dev.ilgax.crushmobile.domain.chat.ModeState, config: kotlinx.serialization.json.JsonElement?,
     choices: List<dev.ilgax.crushmobile.feature.crushsettings.ModelChoice>,
-    onNewSession: () -> Unit, onSessionSettings: () -> Unit, onInitialize: () -> Unit, toast: (String) -> Unit,
+    onNewSession: () -> Unit, onSessionSettings: () -> Unit, onPickModel: () -> Unit, onInitialize: () -> Unit, toast: (String) -> Unit,
 ): SlashHost {
     val scope = rememberCoroutineScope()
     val latest = androidx.compose.runtime.rememberUpdatedState(Triple(state, modes, Pair(config, choices)))
@@ -259,7 +280,7 @@ private fun rememberSlashHost(
         SlashHost(
             load = {
                 val (skills, prompts) = workspace.slashSources()
-                dev.ilgax.crushmobile.domain.chat.SlashCatalog.build(skills, prompts, thinking(), hasSession = true, modes = latest.value.second, custom = workspace.customCommands())
+                dev.ilgax.crushmobile.domain.chat.SlashCatalog.build(skills, prompts, thinking(), hasSession = chat.sessionId.value != null, modes = latest.value.second, custom = workspace.customCommands())
             },
             run = { kind ->
                 val busy = latest.value.first.busy
@@ -268,10 +289,11 @@ private fun rememberSlashHost(
                 }
                 when (kind) {
                     dev.ilgax.crushmobile.domain.chat.BuiltinCommand.NewSession -> onNewSession()
-                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.SwitchModel -> onSessionSettings()
+                    dev.ilgax.crushmobile.domain.chat.BuiltinCommand.SwitchModel ->
+                        if (chat.sessionId.value == null) onPickModel() else onSessionSettings()
                     dev.ilgax.crushmobile.domain.chat.BuiltinCommand.Summarize ->
                         if (busy) toast("Agent is busy, please wait before summarizing session...")
-                        else report { workspace.withApi { a, id -> a.summarizeSession(id, chat.sessionId) }; "Summarized." }
+                        else report { val sid = chat.sessionId.value ?: return@report "No session yet."; workspace.withApi { a, id -> a.summarizeSession(id, sid) }; "Summarized." }
                     dev.ilgax.crushmobile.domain.chat.BuiltinCommand.ToggleThinking -> report {
                         val sel = large() ?: throw java.io.IOException("agent configuration not found")
                         val on = thinking()?.on == true

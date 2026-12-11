@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -242,6 +243,7 @@ class AppViewModel @Inject constructor(
     private var connectJob: Job? = null
     private var workspaceJob: Job? = null
     private var chatJob: Job? = null
+    private var adoptJob: Job? = null
 
     fun navigate(s: Screen) { _screen.value = s }
     fun back() { _screen.value = Screen.Main }
@@ -333,7 +335,7 @@ class AppViewModel @Inject constructor(
     // ---- workspaces and sessions -----------------------------------------
 
     private fun clearWorkspace() {
-        workspaceJob?.cancel(); chatJob?.cancel()
+        workspaceJob?.cancel(); chatJob?.cancel(); adoptJob?.cancel()
         _chat.value?.stop()
         offlineJob?.cancel(); _offlineView.value = null
         _workspace.value = null; _chat.value = null; _sessionId.value = null; _sessionLoading.value = false
@@ -394,7 +396,12 @@ class AppViewModel @Inject constructor(
         val ws = connections.workspace(conn, abs)
         _workspace.value = WorkspaceUi.Open(abs, ws)
         repo.get(conn.profile.id)?.let { repo.upsert(it.withRecentWorkspace(abs)) }
-        ws.sessions.value.firstOrNull()?.let { selectSession(it.id) }
+        adoptJob?.cancel()
+        // A first message filed offline made its session when the outbox flushed: the landing chat moves into it.
+        adoptJob = viewModelScope.launch {
+            ws.createdByOutbox.collect { id -> if (_sessionId.value == null && _chat.value != null) selectSession(id) }
+        }
+        selectNewestOrLanding(ws)
     }
 
     /** "Restart Crush" (D45): null when idle, the line to show while the server restarts, or the failure. */
@@ -587,11 +594,45 @@ class AppViewModel @Inject constructor(
         }
     }
 
+    /**
+     * "New session" (D71), as the TUI's `newSession`: the chat goes to the landing state of the folder with no session.
+     * The session is made by the first send (`ensureSession`), so leaving this state leaves nothing behind. Already
+     * there is a no-op.
+     */
     fun newSession() {
         val ws = openSession() ?: return
-        viewModelScope.launch {
-            try { selectSession(ws.createSession().id) } catch (_: Exception) { /* shown by the next refresh */ }
+        if (_sessionId.value == null && _chat.value?.sessionId?.value == null && _chat.value != null) return
+        startLanding(ws)
+    }
+
+    private fun startLanding(ws: WorkspaceSession) {
+        chatJob?.cancel()
+        _chat.value?.stop()
+        _chat.value = null
+        _sessionId.value = null
+        _sessionLoading.value = true
+        _tab.value = Tab.Chat
+        chatJob = viewModelScope.launch {
+            try {
+                val c = ws.openNewChat()
+                _chat.value = c
+                // The first send makes the session: from then on the selection follows it.
+                launch {
+                    val id = c.sessionId.filterNotNull().first()
+                    if (_chat.value === c) _sessionId.value = id
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            } finally {
+                _sessionLoading.value = false
+            }
         }
+    }
+
+    /** No session left to show: the landing state, as the TUI starts in. */
+    private fun selectNewestOrLanding(ws: WorkspaceSession) {
+        ws.sessions.value.firstOrNull()?.let { selectSession(it.id) } ?: startLanding(ws)
     }
 
     /**
@@ -627,7 +668,7 @@ class AppViewModel @Inject constructor(
             runCatching { ws.deleteSession(id) }
             if (_sessionId.value == id) {
                 chatJob?.cancel(); _chat.value?.stop(); _chat.value = null; _sessionId.value = null
-                ws.sessions.value.firstOrNull()?.let { selectSession(it.id) }
+                selectNewestOrLanding(ws)
             }
         }
     }
@@ -652,7 +693,7 @@ class AppViewModel @Inject constructor(
             }
             if (_sessionId.value in ids && ws.sessions.value.none { it.id == _sessionId.value }) {
                 chatJob?.cancel(); _chat.value?.stop(); _chat.value = null; _sessionId.value = null
-                ws.sessions.value.firstOrNull()?.let { selectSession(it.id) }
+                selectNewestOrLanding(ws)
             }
             onDone(failures)
         }

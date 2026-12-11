@@ -24,6 +24,9 @@ private class MemOutbox : OutboxStore {
     override suspend fun remove(id: String) { state.value = state.value.filterNot { it.id == id } }
     override suspend fun markFailed(id: String, error: String) { state.value = state.value.map { if (it.id == id) it.copy(error = error) else it } }
     override suspend fun retry(id: String) { state.value = state.value.map { if (it.id == id) it.copy(error = null) else it } }
+    override suspend fun bindNew(c: String, w: String, s: String) {
+        state.value = state.value.map { if (it.connectionId == c && it.workspace == w && it.sessionId == ChatOutbox.NEW) it.copy(sessionId = s) else it }
+    }
     override suspend fun readAttachments(item: OutboxItem): List<PendingAttachment> = emptyList()
 }
 
@@ -74,6 +77,45 @@ class OutboxFlusherTest {
         assertEquals(listOf("1", "2"), box.items.value.map { it.id })
         assertTrue(box.items.value[0].failed)
         assertTrue(!box.items.value[1].failed)
+    }
+
+    @Test
+    fun `first messages of a new session share one session made by the flush (D71)`() = runBlocking {
+        val box = MemOutbox(); box.fill("1" to ChatOutbox.NEW, "2" to ChatOutbox.NEW, "3" to "t")
+        var made = 0
+        val sent = mutableListOf<Pair<String, String>>()
+        val r = OutboxFlusher(box).flush("c", "/w", { it == "t" }, create = { "n${++made}" }) { item, _ -> sent += item.id to item.sessionId }
+        assertEquals(OutboxFlusher.Outcome.Done, r)
+        assertEquals(1, made)
+        assertEquals(listOf("1" to "n1", "2" to "n1", "3" to "t"), sent)
+        assertTrue(box.items.value.isEmpty())
+    }
+
+    @Test
+    fun `a send dropped after the session was made retries into the same session (D71)`() = runBlocking {
+        val box = MemOutbox(); box.fill("1" to ChatOutbox.NEW, "2" to ChatOutbox.NEW)
+        var made = 0
+        val r = OutboxFlusher(box).flush("c", "/w", { true }, create = { "n${++made}" }) { _, _ -> throw IOException("dropped") }
+        assertEquals(OutboxFlusher.Outcome.Retry, r)
+        assertEquals(listOf("n1", "n1"), box.items.value.map { it.sessionId }, "rebound durably before the send")
+        val sent = mutableListOf<Pair<String, String>>()
+        // a fresh flusher (e.g. after a restart) must not create again
+        val r2 = OutboxFlusher(box).flush("c", "/w", { it == "n1" }, create = { "n${++made}" }) { i, _ -> sent += i.id to i.sessionId }
+        assertEquals(OutboxFlusher.Outcome.Done, r2)
+        assertEquals(1, made)
+        assertEquals(listOf("1" to "n1", "2" to "n1"), sent)
+    }
+
+    @Test
+    fun `a session that cannot be made keeps the first message for a retry`() = runBlocking {
+        val box = MemOutbox(); box.fill("1" to ChatOutbox.NEW)
+        val r = OutboxFlusher(box).flush("c", "/w", { true }, create = { throw IOException("down") }) { _, _ -> error("not sent") }
+        assertEquals(OutboxFlusher.Outcome.Retry, r)
+        assertEquals(listOf("1"), box.items.value.map { it.id })
+        assertTrue(box.items.value.none { it.failed })
+        val r2 = OutboxFlusher(box).flush("c", "/w", { true }, create = { throw CrushApiException(400, "no") }) { _, _ -> error("not sent") }
+        assertEquals(OutboxFlusher.Outcome.Done, r2)
+        assertTrue(box.items.value.single().failed)
     }
 
     @Test

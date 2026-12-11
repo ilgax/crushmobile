@@ -20,6 +20,7 @@ public data class ModelInfo(
 
 /** Everything the chat screen shows about one session. */
 public data class ChatState(
+    /** Empty while the chat has no session yet (the landing state; the session is made by the first send). */
     val sessionId: String,
     val loaded: Boolean = false,
     val loadError: String? = null,
@@ -57,7 +58,12 @@ public data class ChatState(
     val notice: String? = null,
     /** Prompts of this session waiting in the outbox for a connection, or failed (D58). */
     val outbox: List<dev.ilgax.crushmobile.domain.offline.OutboxItem> = emptyList(),
+    /** The prompt whose session could not be created: the composer takes it back (text and files), then clears this. */
+    val unsent: UnsentPrompt? = null,
 )
+
+/** A prompt that was not sent because the session it needed could not be made. */
+public data class UnsentPrompt(val text: String, val attachments: List<PendingAttachment>)
 
 /** Folds server events into a [ChatState]. Pure, so it is unit-tested without a server. */
 public object ChatReducer {

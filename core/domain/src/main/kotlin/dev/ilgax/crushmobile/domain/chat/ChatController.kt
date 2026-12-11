@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -36,7 +37,7 @@ import java.util.UUID
 public class ChatController internal constructor(
     private val connection: WorkspaceConnection,
     private val api: CrushApi,
-    public val sessionId: String,
+    initialSessionId: String?,
     private val scope: CoroutineScope,
     private val workspaceModes: dev.ilgax.crushmobile.domain.workspace.WorkspaceModes,
     private val outbox: ChatOutbox? = null,
@@ -44,8 +45,19 @@ public class ChatController internal constructor(
     private val saveSnapshot: (suspend (TranscriptSnapshot) -> Unit)? = null,
     /** What a prompt sent while the agent is working does (D67); read at each send. */
     private val busyPromptMode: () -> BusyPromptMode = { BusyPromptMode.Queue },
+    /**
+     * Makes the session of a chat that has none (the TUI's `ensureSession`, `internal/ui/model/ui.go`): called by the
+     * first send, returns the new session's id. Null for a chat of an existing session.
+     */
+    private val createSession: (suspend () -> String)? = null,
 ) {
-    private val _state = MutableStateFlow(ChatState(sessionId))
+    private val _sessionId = MutableStateFlow(initialSessionId)
+
+    /** The session this chat shows; null in the landing state, until the first send makes one. */
+    public val sessionId: StateFlow<String?> = _sessionId.asStateFlow()
+    private val sid: String? get() = _sessionId.value
+
+    private val _state = MutableStateFlow(ChatState(initialSessionId.orEmpty(), loaded = initialSessionId == null))
 
     /** The input and permission mode of the workspace, live (D54). */
     public val modes: StateFlow<ModeState> get() = workspaceModes.state
@@ -58,20 +70,22 @@ public class ChatController internal constructor(
     /** Writes the transcript a moment after the last trigger; only a loaded transcript is worth keeping. */
     private fun scheduleSnapshot() {
         val save = saveSnapshot ?: return
+        val id = sid ?: return
         snapshotDebounce.submit {
             val s = _state.value
-            if (s.loaded) runCatching { save(TranscriptSnapshot(sessionId, s.messages, s.nested, System.currentTimeMillis())) }
+            if (s.loaded) runCatching { save(TranscriptSnapshot(id, s.messages, s.nested, System.currentTimeMillis())) }
         }
     }
 
     internal fun start() {
         outbox?.let { box ->
             outboxJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                box.store.items.collect { _ -> _state.update { it.copy(outbox = box.items(sessionId)) } }
+                box.store.items.collect { _ -> _state.update { it.copy(outbox = box.items(sid ?: ChatOutbox.NEW)) } }
             }
         }
         job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             connection.events.collect { e ->
+                val sessionId = sid ?: return@collect // the landing state follows no session
                 _state.update { ChatReducer.reduce(it, e) }
                 if (e is CrushEvent.Reconnected) runCatching { load() }
                 ChatReducer.compactionOutcome(e, sessionId)?.let(::showNotice)
@@ -98,6 +112,7 @@ public class ChatController internal constructor(
 
     /** (Re)loads messages and the session's busy flag and model. */
     public suspend fun load() {
+        val sessionId = sid ?: return
         try {
             val msgs = connection.withWorkspace { api.listMessages(it, sessionId) }
             val agent = runCatching { connection.withWorkspace { api.getAgentSession(it, sessionId) } }.getOrNull()
@@ -152,6 +167,7 @@ public class ChatController internal constructor(
 
     /** Loads the files the session changed (`sessions/{sid}/history`). */
     public suspend fun refreshFiles() {
+        val sessionId = sid ?: return
         val list = try {
             connection.withWorkspace { api.sessionHistory(it, sessionId) }
         } catch (e: CancellationException) {
@@ -164,6 +180,7 @@ public class ChatController internal constructor(
 
     /** Counts the background shells running for the session (`jobs/running`). */
     public suspend fun refreshJobs() {
+        val sessionId = sid ?: return
         val n = try {
             connection.withWorkspace { api.runningJobs(it, sessionId) }
         } catch (e: CancellationException) {
@@ -179,6 +196,7 @@ public class ChatController internal constructor(
 
     /** Asks the server which prompts are queued; a fetch that a send or clear overtook is dropped (the TUI's queue generation). */
     public suspend fun refreshQueue() {
+        val sessionId = sid ?: return
         val gen = queueGen
         val list = try {
             connection.withWorkspace { api.queuedPrompts(it, sessionId) }
@@ -202,11 +220,18 @@ public class ChatController internal constructor(
         if (!AttachmentRules.canSend(text, attachments)) return
         val runId = UUID.randomUUID().toString()
         val box = outbox
-        // Not connected, or earlier prompts of this session are still waiting: file it behind them (D58).
-        if (box != null && (connection.state.value != WorkspaceConnection.State.Connected || box.hasItems(sessionId))) {
-            scope.launch { enqueue(box, text, attachments, hidden, runId) }
+        // Not connected, or earlier prompts of this session are still waiting: file it behind them (D58). Without a
+        // session yet it is filed under [ChatOutbox.NEW]; the flush makes the session.
+        if (box != null && (connection.state.value != WorkspaceConnection.State.Connected || box.hasItems(sid ?: ChatOutbox.NEW))) {
+            scope.launch { enqueue(box, sid ?: ChatOutbox.NEW, text, attachments, hidden, runId) }
             return
         }
+        if (sid == null) {
+            // First message of a new session: make the session, then send (UNDISPATCHED: a second send queues behind this one).
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { sendFirst(text, attachments, hidden) }
+            return
+        }
+        val sessionId = sid ?: return
         queueGen++
         var pendingId: Long? = null
         var steer = false
@@ -224,7 +249,7 @@ public class ChatController internal constructor(
                 val result = PromptDelivery.deliver(
                     steer, runId, canRefile = box != null,
                     post = { id -> connection.withWorkspace { api.sendPrompt(it, sessionId, id, text, attachments.map { a -> a.toWire() }, hidden) } },
-                    refile = { enqueue(box!!, text, attachments, hidden, runId) },
+                    refile = { enqueue(box!!, sessionId, text, attachments, hidden, runId) },
                 )
                 // A transport failure (not an answer from the server) keeps the prompt in the outbox, same run id.
                 when (result) {
@@ -241,7 +266,39 @@ public class ChatController internal constructor(
         }
     }
 
-    private suspend fun enqueue(box: ChatOutbox, text: String, attachments: List<PendingAttachment>, hidden: Boolean, runId: String) {
+    private val creation = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The TUI's `ensureSession` + send: makes the session on the first prompt (the server then titles it from that
+     * prompt), then sends. When the session cannot be made the error shows and the text goes back to the composer.
+     */
+    private suspend fun sendFirst(text: String, attachments: List<PendingAttachment>, hidden: Boolean) {
+        creation.withLock {
+            if (sid == null) {
+                try {
+                    val id = createSession?.invoke() ?: throw IOException("This chat has no session")
+                    _state.update { it.copy(sessionId = id, loaded = true, error = null, outbox = outbox?.items(id).orEmpty()) }
+                    _sessionId.value = id
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.update {
+                        it.copy(
+                            error = e.message ?: "Could not create the session",
+                            unsent = if (hidden) it.unsent else UnsentPrompt(text, attachments),
+                        )
+                    }
+                    return
+                }
+            }
+            send(text, attachments, hidden)
+        }
+    }
+
+    /** The composer took [ChatState.unsent] back. */
+    public fun clearUnsent() { _state.update { it.copy(unsent = null) } }
+
+    private suspend fun enqueue(box: ChatOutbox, sessionId: String, text: String, attachments: List<PendingAttachment>, hidden: Boolean, runId: String) {
         try {
             box.add(sessionId, text, attachments, hidden, runId)
         } catch (e: CancellationException) {
@@ -265,6 +322,7 @@ public class ChatController internal constructor(
 
     /** Cancels the current run. */
     public fun cancel() {
+        val sessionId = sid ?: return
         scope.launch {
             try {
                 connection.withWorkspace { api.cancelRun(it, sessionId) }
@@ -278,6 +336,7 @@ public class ChatController internal constructor(
 
     /** Empties the server's prompt queue (`prompts/clear`). */
     public fun clearQueue() {
+        val sessionId = sid ?: return
         queueGen++
         _state.update { it.copy(queue = it.queue.clearedServer()) }
         scope.launch {
@@ -315,7 +374,9 @@ public class ChatController internal constructor(
 
     /** The user's earlier prompts, newest first (at most 200), from this session or from every session (`messages/user`). */
     public suspend fun history(allSessions: Boolean): List<String> {
-        val msgs = connection.withWorkspace { if (allSessions) api.allUserMessages(it) else api.sessionUserMessages(it, sessionId) }
+        val sessionId = sid
+        if (!allSessions && sessionId == null) return emptyList()
+        val msgs = connection.withWorkspace { if (allSessions) api.allUserMessages(it) else api.sessionUserMessages(it, sessionId!!) }
         return msgs.sortedByDescending { it.createdAt }.map { m -> m.parts.filterIsInstance<dev.ilgax.crushmobile.api.model.ContentPart.Text>().joinToString("\n") { it.value.text } }
             .filter { it.isNotBlank() }.take(HISTORY_LIMIT)
     }
