@@ -123,6 +123,7 @@ public object SettingsCatalog {
             )),
             SettingsGroup("Request customisation", listOf(
                 s("providers.*.extra_headers", "Extra headers"),
+                s("providers.*.session_affinity_header", "Session affinity header"),
                 s("providers.*.extra_body", "Extra body fields"),
                 s("providers.*.provider_options", "Provider options"),
                 s("providers.*.aws_auth_refresh", "AWS auth refresh command"),
@@ -328,6 +329,11 @@ public object SettingsCatalog {
                 s("options.request_timeout", "Request timeout (seconds)"),
                 s("options.max_background_jobs", "Max background jobs"),
                 s("options.disable_auto_summarize", "Auto-summarize", Control.Inverted).primary(),
+                s("options.auto_summarize_threshold", "Auto-summarize threshold (%)"),
+                s("options.compaction.prune_tool_results", "Prune old tool results"),
+                s("options.compaction.tail_tokens", "Recent tokens kept"),
+                s("options.compaction.observe_memory", "Session memory"),
+                s("options.save_plans", "Save plans"),
                 s("options.disable_subagents", "Disable sub-agents"),
                 s("options.initialize_as", "Initialize project as"),
                 s("options.coreutils", "Core utilities"),
@@ -380,6 +386,8 @@ public object SettingsCatalog {
                 tui("options.tui.diff_mode", "Diff layout"),
                 tui("options.tui.transparent", "Transparent background"),
                 tui("options.tui.nerd_fonts", "Nerd Font icons"),
+                tui("options.tui.key_glyphs", "Key glyphs"),
+                tui("options.tui.timestamps", "Timestamps"),
                 tui("options.tui.exit_banner", "Exit banner"),
             )),
             SettingsGroup("Input and scrolling", listOf(

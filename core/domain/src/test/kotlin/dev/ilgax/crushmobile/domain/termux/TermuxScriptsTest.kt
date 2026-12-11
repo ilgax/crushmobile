@@ -36,14 +36,14 @@ class TermuxScriptsTest {
     private fun fakeRelease(checksum: String? = null, listed: Boolean = true): Path {
         val rel = Files.createDirectories(tmp.resolve("release"))
         val src = Files.createDirectories(tmp.resolve("pkg/crush_x"))
-        Files.writeString(src.resolve("crush"), "#!/bin/sh\necho 'crush version 0.105.0'\n")
+        Files.writeString(src.resolve("crush"), "#!/bin/sh\necho 'crush version 1.0.0'\n")
         src.resolve("crush").toFile().setExecutable(true)
         val asset = TermuxScripts.CRUSH_ASSET
         assertEquals(0, sh("tar -czf '${rel.resolve(asset)}' -C '${tmp.resolve("pkg")}' crush_x", tmp).exit)
         val sum = checksum ?: sh("sha256sum '${rel.resolve(asset)}'", tmp).stdout.substringBefore(' ')
         Files.writeString(
             rel.resolve("checksums.txt"),
-            "deadbeef  crush_0.105.0_Linux_arm64.tar.gz\n" + (if (listed) "$sum  $asset\n" else "") + "cafe  $asset.sbom.json\n",
+            "deadbeef  crush_1.0.0_Linux_arm64.tar.gz\n" + (if (listed) "$sum  $asset\n" else "") + "cafe  $asset.sbom.json\n",
         )
         return rel
     }
@@ -58,7 +58,7 @@ class TermuxScriptsTest {
         assertTrue(r.stdout.contains("Checksum verified"))
         val bin = home.resolve(".crush-mobile/bin/crush")
         assertTrue(Files.isExecutable(bin))
-        assertEquals("crush version 0.105.0", sh("'$bin' --version", home).stdout.trim())
+        assertEquals("crush version 1.0.0", sh("'$bin' --version", home).stdout.trim())
         assertNoDownloadLeftovers(home)
     }
 
@@ -219,9 +219,9 @@ class TermuxScriptsTest {
         assertTrue(p.user.isNotBlank())
         assertEquals(null, p.crushVersion)
         assertFalse(p.sshdRunning)
-        val parsed = TermuxScripts.parseProbe("user=u0_a1\narch=aarch64\nsshd=1\ncurl=0\ncrush=crush version 0.105.0\nsshd_running=1\n")
+        val parsed = TermuxScripts.parseProbe("user=u0_a1\narch=aarch64\nsshd=1\ncurl=0\ncrush=crush version 1.0.0\nsshd_running=1\n")
         assertEquals("u0_a1", parsed.user); assertTrue(parsed.archSupported); assertTrue(parsed.sshdInstalled)
-        assertFalse(parsed.curlInstalled); assertEquals("crush version 0.105.0", parsed.crushVersion); assertTrue(parsed.sshdRunning)
+        assertFalse(parsed.curlInstalled); assertEquals("crush version 1.0.0", parsed.crushVersion); assertTrue(parsed.sshdRunning)
         assertFalse(TermuxScripts.parseProbe("arch=x86_64").archSupported)
     }
 }

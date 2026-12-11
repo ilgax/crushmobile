@@ -86,7 +86,7 @@ class TermuxProvisionerTest {
 
     @Test
     fun `skips installs that are already done`() = runBlocking {
-        val r = runner(probe = "user=u\narch=aarch64\nsshd=1\ncurl=1\ncrush=crush version 0.105.0\nsshd_running=1\n")
+        val r = runner(probe = "user=u\narch=aarch64\nsshd=1\ncurl=1\ncrush=crush version 1.0.0\nsshd_running=1\n")
         val p = TermuxProvisioner(r, key, InMemoryKnownHostsStore(), { })
         assertNotNull(p.run())
         assertTrue(p.state.value.steps[OnboardingStep.Packages] is StepStatus.Skipped)
