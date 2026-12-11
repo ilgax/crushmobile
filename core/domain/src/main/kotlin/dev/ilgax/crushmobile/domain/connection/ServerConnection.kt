@@ -19,6 +19,8 @@ import dev.ilgax.crushmobile.domain.profile.AppKey
 import dev.ilgax.crushmobile.domain.profile.AuthKind
 import dev.ilgax.crushmobile.domain.profile.ConnectionProfile
 import dev.ilgax.crushmobile.domain.profile.ProfileKind
+import dev.ilgax.crushmobile.domain.termux.CrushUpdateAction
+import dev.ilgax.crushmobile.domain.termux.TermuxCrushUpdate
 import dev.ilgax.crushmobile.domain.termux.TermuxScripts
 import dev.ilgax.crushmobile.domain.profile.SecretStore
 import dev.ilgax.crushmobile.domain.workspace.WorkspaceSession
@@ -35,6 +37,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +55,18 @@ public sealed interface ConnectionState {
     public data class Connected(val version: VersionInfo?, val versionWarning: String?) : ConnectionState
     public data class Failed(val failure: ConnectionFailure) : ConnectionState
 }
+
+/**
+ * The Termux Crush is not the app's pinned version (D65): [current] is the running server's version,
+ * [working] the step of an update in progress and [error] why the last one failed or was refused.
+ */
+public data class TermuxUpdate(
+    val current: String?,
+    val pinned: String,
+    val working: String? = null,
+    val progress: Float? = null,
+    val error: String? = null,
+)
 
 /** Everything a [ServerConnection] needs from the outside; the app supplies the Android-backed ones. */
 public class ConnectionDeps(
@@ -82,6 +97,11 @@ public class ServerConnection(
 ) : Closeable {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     public val state: StateFlow<ConnectionState> = _state.asStateFlow()
+
+    private val _termuxUpdate = MutableStateFlow<TermuxUpdate?>(null)
+
+    /** Set on a Termux connection whose Crush (running or installed) is not the pinned version; null otherwise (D65). */
+    public val termuxUpdate: StateFlow<TermuxUpdate?> = _termuxUpdate.asStateFlow()
 
     private var transportOrNull: SshTransport? = null
     private var apiOrNull: CrushApi? = null
@@ -175,6 +195,7 @@ public class ServerConnection(
                 val version = api.version()
                 transportOrNull = t; apiOrNull = api; eventsOrNull = CrushEvents(t.okHttpClient()); socketPath = socket
                 _state.value = ConnectionState.Connected(version, versionWarning(version))
+                afterConnected(version)
                 return
             } catch (e: Throwable) {
                 runCatching { t.close() }
@@ -235,7 +256,84 @@ public class ServerConnection(
         return SshTransport(cfg, identity, verifier, passwords)
     }
 
+    private fun isTermux() = profile.kind == ProfileKind.LocalTermux
+
+    /** Termux: the running version decides at once, the installed binary is checked in the background (D65). */
+    private fun afterConnected(v: VersionInfo) {
+        if (!isTermux()) { _termuxUpdate.value = null; return }
+        val running = v.version.ifBlank { null }
+        val fresh = if (TermuxCrushUpdate.matches(running)) null else TermuxUpdate(running ?: "unknown", PINNED_CRUSH_VERSION)
+        _termuxUpdate.update { if (it?.working != null) it else fresh }
+        if (fresh == null) scope.launch {
+            val installed = try { installedVersion() } catch (e: CancellationException) { throw e } catch (_: Exception) { return@launch }
+            if (!TermuxCrushUpdate.matches(installed)) {
+                _termuxUpdate.update { it ?: TermuxUpdate(installed?.let(::shortVersion) ?: "none", PINNED_CRUSH_VERSION) }
+            }
+        }
+    }
+
+    private suspend fun installedVersion(): String? {
+        val r = transport.run("sh -c " + shellQuote(TermuxScripts.probe), 60_000)
+        if (!r.ok) throw IOException("Cannot read the installed Crush: " + r.stderr.trim().ifBlank { "exit ${r.exit}" })
+        return TermuxScripts.parseProbe(r.stdout).crushVersion
+    }
+
+    /** Number of sessions of the open workspaces whose agent is working. */
+    private fun workingSessions(): Int = synchronized(workspaces) { workspaces.toList() }.sumOf { it.status.value.busy.size }
+
+    /**
+     * "Update" of the Termux banner (D65), only on the user's tap: refuses while an agent is working, installs the
+     * pinned release when the installed binary differs (checksum verified), then calls [restart], which must
+     * restart the server through [restartServer] and reopen the workspaces. Progress and errors land in [termuxUpdate].
+     */
+    public suspend fun updateTermuxCrush(restart: suspend () -> Unit) {
+        val offer = _termuxUpdate.value ?: return
+        if (offer.working != null) return
+        if (!isTermux()) return
+        TermuxCrushUpdate.refusal(workingSessions())?.let { _termuxUpdate.value = offer.copy(error = it); return }
+        _termuxUpdate.value = offer.copy(working = "Checking Termux", progress = null, error = null)
+        fun step(text: String, progress: Float? = null) { _termuxUpdate.update { it?.copy(working = text, progress = progress) } }
+        try {
+            withContext(Dispatchers.IO) {
+                val probe = TermuxScripts.parseProbe(transport.run("sh -c " + shellQuote(TermuxScripts.probe), 60_000).stdout)
+                val action = TermuxCrushUpdate.plan(probe.crushVersion, api.version().version.ifBlank { null })
+                if (action == CrushUpdateAction.Update) {
+                    step("Downloading Crush $PINNED_CRUSH_VERSION")
+                    coroutineScope {
+                        val poller = launch {
+                            while (true) {
+                                kotlinx.coroutines.delay(800)
+                                val p = try {
+                                    TermuxScripts.parseDownloadProgress(transport.run("sh -c " + shellQuote(TermuxScripts.downloadProgress), 5_000).stdout)
+                                } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                                step("Downloading Crush $PINNED_CRUSH_VERSION", p)
+                            }
+                        }
+                        val r = try { transport.run("sh -c " + shellQuote(TermuxScripts.installCrush()), 15 * 60_000L) } finally { poller.cancel() }
+                        if (r.exit == 3) throw IOException("Checksum verification failed. The download was NOT installed")
+                        if (!r.ok) throw IOException("Installing Crush failed: " + r.stderr.trim().lineSequence().lastOrNull().orEmpty().ifBlank { "exit ${r.exit}" })
+                    }
+                }
+                if (action != CrushUpdateAction.UpToDate) {
+                    step("Restarting Crush")
+                    restart()
+                }
+            }
+            _termuxUpdate.value = null
+            transportOrNull?.let { runCatching { afterConnected(api.version()) } }
+        } catch (e: CancellationException) {
+            _termuxUpdate.update { it?.copy(working = null, progress = null) }
+            throw e
+        } catch (e: Throwable) {
+            _termuxUpdate.update { it?.copy(working = null, progress = null, error = e.message ?: e.javaClass.simpleName) }
+        }
+    }
+
+    /** `crush version v1.0.0` becomes `v1.0.0`. */
+    private fun shortVersion(s: String) = s.trim().substringAfterLast(' ')
+
     private fun versionWarning(v: VersionInfo): String? {
+        if (isTermux()) return null // the Termux banner offers the update instead (D65)
         if (v.version.removePrefix("v") == PINNED_CRUSH_VERSION.removePrefix("v")) return null
         return "The server runs Crush ${v.version.ifBlank { "(unknown)" }}, this app is built for $PINNED_CRUSH_VERSION. Things may not work."
     }
@@ -309,6 +407,7 @@ public class ServerConnection(
             launcher.ensureStarted(socket, { lastHealthError }) { isUp(api) }
             val version = api.version()
             _state.value = ConnectionState.Connected(version, versionWarning(version))
+            afterConnected(version)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

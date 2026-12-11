@@ -126,4 +126,29 @@ class TermuxProvisionerTest {
         assertNull(p.run())
         assertEquals("Connection refused", (p.state.value.steps[OnboardingStep.Connect] as StepStatus.Failed).message)
     }
+
+    @Test
+    fun `a new binary restarts the running server`() = runBlocking {
+        val r = runner(probe = "user=u\narch=aarch64\nsshd=1\ncurl=1\ncrush=crush version v0.105.0\nsshd_running=1\nserver=v0.105.0\n")
+        val p = TermuxProvisioner(r, key, InMemoryKnownHostsStore(), { })
+        assertNotNull(p.run())
+        assertTrue(r.ran.contains(TermuxScripts.restartServer))
+    }
+
+    @Test
+    fun `a stale running server is restarted although the binary is current`() = runBlocking {
+        val r = runner(probe = "user=u\narch=aarch64\nsshd=1\ncurl=1\ncrush=crush version v${TermuxScripts.CRUSH_VERSION}\nsshd_running=1\nserver=v0.105.0\n")
+        val p = TermuxProvisioner(r, key, InMemoryKnownHostsStore(), { })
+        assertNotNull(p.run())
+        assertTrue(p.state.value.steps[OnboardingStep.Crush] is StepStatus.Skipped)
+        assertTrue(r.ran.contains(TermuxScripts.restartServer))
+    }
+
+    @Test
+    fun `a current server is only started`() = runBlocking {
+        val r = runner(probe = "user=u\narch=aarch64\nsshd=1\ncurl=1\ncrush=crush version v${TermuxScripts.CRUSH_VERSION}\nsshd_running=1\nserver=v${TermuxScripts.CRUSH_VERSION}\n")
+        assertNotNull(TermuxProvisioner(r, key, InMemoryKnownHostsStore(), { }).run())
+        assertTrue(r.ran.contains(TermuxScripts.startServices))
+        assertTrue(!r.ran.contains(TermuxScripts.restartServer))
+    }
 }

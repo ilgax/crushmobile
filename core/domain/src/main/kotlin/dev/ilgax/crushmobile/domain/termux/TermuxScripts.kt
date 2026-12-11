@@ -49,6 +49,12 @@ public object TermuxScripts {
         if [ -x "$APP/bin/crush" ]; then echo "crush=$("$APP/bin/crush" --version 2>/dev/null | head -n 1)"; else echo "crush="; fi
         if [ -f "$APP/sshd.pid" ] && kill -0 "$(cat "$APP/sshd.pid")" 2>/dev/null; then echo "sshd_running=1"; else echo "sshd_running=0"; fi
         echo "setup=$(cat "$APP/setup.version" 2>/dev/null | head -n 1)"
+        # The RUNNING server's version, asked of the server itself: installing a new binary does not restart it.
+        SV=""
+        if [ -S "$APP/crush.sock" ] && command -v curl >/dev/null 2>&1; then
+          SV="$(curl -fsS -m 4 --unix-socket "$APP/crush.sock" http://localhost/v1/version 2>/dev/null | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' | head -n 1)"
+        fi
+        echo "server=$SV"
     """.trimIndent()
 
     /** Installs OpenSSH and the download tools. */
@@ -297,6 +303,7 @@ public object TermuxScripts {
             user = kv["user"].orEmpty(), arch = kv["arch"].orEmpty(), sshdInstalled = kv["sshd"] == "1",
             curlInstalled = kv["curl"] == "1", crushVersion = kv["crush"]?.takeIf { it.isNotBlank() },
             sshdRunning = kv["sshd_running"] == "1", setupVersion = kv["setup"]?.toIntOrNull(),
+            serverVersion = kv["server"]?.takeIf { it.isNotBlank() },
         )
     }
 }
@@ -312,6 +319,8 @@ public data class TermuxProbe(
     val sshdRunning: Boolean,
     /** The `setup.version` stamp of the last applied setup, or null when none was written. */
     val setupVersion: Int? = null,
+    /** Version the running `crush server` reports, or null when none answers. */
+    val serverVersion: String? = null,
 ) {
     /** The official Android release is arm64 only. */
     val archSupported: Boolean get() = arch == "aarch64" || arch == "arm64"

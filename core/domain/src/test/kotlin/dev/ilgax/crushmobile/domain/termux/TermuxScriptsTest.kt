@@ -224,4 +224,25 @@ class TermuxScriptsTest {
         assertFalse(parsed.curlInstalled); assertEquals("crush version 1.0.0", parsed.crushVersion); assertTrue(parsed.sshdRunning)
         assertFalse(TermuxScripts.parseProbe("arch=x86_64").archSupported)
     }
+
+    @Test
+    fun `probe asks the running server for its version`() {
+        assumeTrue(sh("command -v python3", tmp).exit == 0, "python3 not available")
+        val home = Files.createDirectories(tmp.resolve("home"))
+        val app = Files.createDirectories(home.resolve(".crush-mobile"))
+        // a real socket file (the probe tests -S) and a curl that answers like the server
+        val bind = ProcessBuilder("python3", "-c", "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])", app.resolve("crush.sock").toString())
+        assertEquals(0, bind.start().waitFor())
+        val bin = Files.createDirectories(tmp.resolve("fakebin"))
+        Files.writeString(bin.resolve("curl"), "#!/bin/sh\necho '{\"version\": \"v0.105.0\", \"commit\":\"abc\"}'\n")
+        bin.resolve("curl").toFile().setExecutable(true)
+        val out = sh(TermuxScripts.probe, home, mapOf("PATH" to "$bin:/usr/bin:/bin")).stdout
+        assertEquals("v0.105.0", TermuxScripts.parseProbe(out).serverVersion)
+    }
+
+    @Test
+    fun `probe reports no server version without a socket`() {
+        val home = Files.createDirectories(tmp.resolve("home"))
+        assertEquals(null, TermuxScripts.parseProbe(sh(TermuxScripts.probe, home).stdout).serverVersion)
+    }
 }

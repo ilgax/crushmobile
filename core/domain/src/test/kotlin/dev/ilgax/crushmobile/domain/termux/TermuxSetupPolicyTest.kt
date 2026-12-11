@@ -44,4 +44,51 @@ class TermuxSetupPolicyTest {
         assertEquals(3, TermuxScripts.parseProbe("user=u\narch=aarch64\nsetup=3\n").setupVersion)
         assertEquals(null, TermuxScripts.parseProbe("user=u\nsetup=\n").setupVersion)
     }
+
+    private fun probeWithServer(server: String?, crush: String? = "crush version v${TermuxScripts.CRUSH_VERSION}") =
+        probe(crush = crush).copy(serverVersion = server)
+
+    @Test fun `a running server older than the pin needs a restart even with the right binary`() {
+        val plan = TermuxSetupPolicy.plan(probeWithServer("v0.105.0"), key, key)
+        assertEquals(SetupPlan(apply = true, reinstallCrush = false, restartServer = true), plan)
+    }
+
+    @Test fun `a new binary always restarts the server`() {
+        val plan = TermuxSetupPolicy.plan(probeWithServer(null, crush = "crush version v0.105.0"), key, key)
+        assertEquals(SetupPlan(true, true, true), plan)
+    }
+
+    @Test fun `a matching or absent server needs no restart`() {
+        assertFalse(TermuxSetupPolicy.plan(probeWithServer("v${TermuxScripts.CRUSH_VERSION}"), key, key).restartServer)
+        assertFalse(TermuxSetupPolicy.plan(probeWithServer(null), key, key).restartServer)
+    }
+
+    @Test fun `update decisions`() {
+        val pinned = "v${TermuxScripts.CRUSH_VERSION}"
+        assertEquals(CrushUpdateAction.Update, TermuxCrushUpdate.plan("crush version v0.105.0", "v0.105.0"))
+        assertEquals(CrushUpdateAction.Update, TermuxCrushUpdate.plan(null, null))
+        assertEquals(CrushUpdateAction.RestartOnly, TermuxCrushUpdate.plan("crush version $pinned", "v0.105.0"))
+        assertEquals(CrushUpdateAction.UpToDate, TermuxCrushUpdate.plan("crush version $pinned", pinned))
+        assertEquals(CrushUpdateAction.UpToDate, TermuxCrushUpdate.plan("crush version $pinned", null))
+    }
+
+    @Test fun `version matching is exact`() {
+        val v = TermuxScripts.CRUSH_VERSION
+        assertTrue(TermuxCrushUpdate.matches("v$v"))
+        assertTrue(TermuxCrushUpdate.matches(v))
+        assertFalse(TermuxCrushUpdate.matches("v1$v"))
+        assertFalse(TermuxCrushUpdate.matches("v$v.1"))
+        assertFalse(TermuxCrushUpdate.matches("v$v-rc1"))
+        assertFalse(TermuxCrushUpdate.matches(null))
+    }
+
+    @Test fun `an update is refused while a session works`() {
+        assertTrue(TermuxCrushUpdate.refusal(1)!!.contains("working"))
+        assertEquals(null, TermuxCrushUpdate.refusal(0))
+    }
+
+    @Test fun `the probe reports the running server version`() {
+        assertEquals("v0.105.0", TermuxScripts.parseProbe("user=u\nserver=v0.105.0\n").serverVersion)
+        assertEquals(null, TermuxScripts.parseProbe("user=u\nserver=\n").serverVersion)
+    }
 }

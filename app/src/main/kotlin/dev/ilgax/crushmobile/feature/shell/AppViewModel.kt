@@ -446,6 +446,35 @@ class AppViewModel @Inject constructor(
         }
     }
 
+    private var updateJob: Job? = null
+
+    /**
+     * "Update" of the Termux banner (D65), on the user's tap only: installs the pinned Crush, restarts the server,
+     * reopens the workspaces. The connection refuses while an agent is working and reports progress and errors.
+     */
+    fun updateTermuxCrush() {
+        val conn = selectedConnection.value ?: return
+        if (updateJob?.isActive == true) return
+        val current = _workspace.value?.path
+        updateJob = viewModelScope.launch {
+            conn.updateTermuxCrush {
+                workspaceJob?.cancel(); chatJob?.cancel()
+                _chat.value?.stop()
+                _chat.value = null; _sessionId.value = null
+                val paths = connections.restartServer(conn)
+                for (p in (paths + listOfNotNull(current)).distinct()) {
+                    try {
+                        if (p == current) openResolved(conn, p) else connections.workspace(conn, p)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (p == current) _workspace.value = WorkspaceUi.Failed(p, e.message ?: e.javaClass.simpleName)
+                    }
+                }
+            }
+        }
+    }
+
     private val _crushSettings = MutableStateFlow<CrushSettingsUi?>(null)
     val crushSettings: StateFlow<CrushSettingsUi?> = _crushSettings.asStateFlow()
     private var settingsJob: Job? = null

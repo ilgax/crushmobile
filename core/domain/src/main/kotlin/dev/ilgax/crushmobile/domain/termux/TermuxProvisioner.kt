@@ -105,7 +105,8 @@ public class TermuxProvisioner(
             // The key was just generated on this phone through the user's own Termux: trust it up front.
             hostKey?.let { knownHosts.add("[127.0.0.1]:${ConnectionProfile.TERMUX_PORT}", it) }
 
-            if (probe.crushVersion?.contains(TermuxScripts.CRUSH_VERSION) == true) {
+            val installNeeded = !TermuxCrushUpdate.matches(probe.crushVersion)
+            if (!installNeeded) {
                 skip(OnboardingStep.Crush, "Crush ${TermuxScripts.CRUSH_VERSION} is already installed")
             } else {
                 step(OnboardingStep.Crush) {
@@ -122,8 +123,10 @@ public class TermuxProvisioner(
                 } ?: return null
             }
 
+            // A freshly installed binary does not replace the server already running the old one (D65).
+            val restart = installNeeded || (probe.serverVersion != null && !TermuxCrushUpdate.matches(probe.serverVersion))
             step(OnboardingStep.Services) {
-                val r = runner.run(TermuxScripts.startServices, 120_000)
+                val r = runner.run(if (restart) TermuxScripts.restartServer else TermuxScripts.startServices, 120_000)
                 if (r.exitCode != 0) fail("Starting the services failed (exit ${r.exitCode})", r)
                 Unit to null
             } ?: return null

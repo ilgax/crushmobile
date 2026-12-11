@@ -233,6 +233,20 @@ private fun ConnectedChat(
     val reconnecting by vm.reconnecting.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         LinkChip(online, reconnecting, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        val update = vm.selectedConnection.collectAsStateWithLifecycle().value?.termuxUpdate?.collectAsStateWithLifecycle()?.value
+        update?.let { u ->
+            val text = when {
+                u.working != null -> u.working!! + (u.progress?.let { " (${(it * 100).toInt()}%)" } ?: "")
+                u.error != null -> u.error!!
+                else -> "Crush ${u.pinned} is available for Termux (now ${u.current})"
+            }
+            dev.ilgax.crushmobile.ui.components.Banner(
+                text, Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                kind = if (u.error != null) dev.ilgax.crushmobile.ui.components.BannerKind.Error else dev.ilgax.crushmobile.ui.components.BannerKind.Info,
+                actionLabel = if (u.working == null) (if (u.error != null) "Retry" else "Update") else null,
+                onAction = vm::updateTermuxCrush,
+            )
+        }
         cs.versionWarning?.let {
             dev.ilgax.crushmobile.ui.components.Banner(
                 it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = dev.ilgax.crushmobile.ui.components.BannerKind.Warning,
