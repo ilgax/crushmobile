@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -44,6 +45,7 @@ import dev.ilgax.crushmobile.domain.chat.ModeBadge
 import dev.ilgax.crushmobile.domain.chat.ModeRules
 import dev.ilgax.crushmobile.domain.chat.ModeState
 import dev.ilgax.crushmobile.domain.chat.PermissionMode
+import dev.ilgax.crushmobile.domain.workspace.DefaultMode
 import dev.ilgax.crushmobile.domain.workspace.ModeAction
 import dev.ilgax.crushmobile.ui.theme.MonoLabel
 import dev.ilgax.crushmobile.ui.theme.crush
@@ -56,9 +58,11 @@ private fun ink(bg: Color) = if (bg.luminance() > 0.5f) Color(0xFF111114) else C
 /**
  * The mode near the composer (D54): the TUI's badge (PLAN MODE, YOLO MODE, SYSADMIN MODE in the TUI's colours) or a quiet
  * "Code" in plain coding. Tapping opens the quick switch; the same switches the TUI offers, with the same banners.
+ * The menu tags the mode new sessions start in (`options.default_mode`) and offers "Set default" on the others, as the
+ * TUI's mode menu does with a right-click; Sysadmin as the default asks for a deliberate second confirmation (D63).
  */
 @Composable
-internal fun ModeChip(modes: ModeState, onPick: (ModeAction) -> Unit) {
+internal fun ModeChip(modes: ModeState, defaultMode: ModeAction, onPick: (ModeAction) -> Unit, onSetDefault: (ModeAction) -> Unit) {
     val c = MaterialTheme.crush
     val badge = modes.badge
     val bg = when (badge) {
@@ -68,6 +72,15 @@ internal fun ModeChip(modes: ModeState, onPick: (ModeAction) -> Unit) {
         null -> Color.Transparent
     }
     var open by remember { mutableStateOf(false) }
+    var confirmSysadmin by remember { mutableStateOf(false) }
+    if (confirmSysadmin) AlertDialog(
+        onDismissRequest = { confirmSysadmin = false },
+        title = { Text("Start every session in Sysadmin?") },
+        text = { Text(DefaultMode.SYSADMIN_CONFIRM.substringBeforeLast(" Do that again"), style = MaterialTheme.typography.bodyMedium) },
+        shape = MaterialTheme.shapes.extraLarge,
+        confirmButton = { TextButton({ confirmSysadmin = false; onSetDefault(ModeAction.Sysadmin) }) { Text("Make default", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ confirmSysadmin = false }) { Text("Cancel") } },
+    )
     Box {
         Surface(
             { open = true }, shape = RoundedCornerShape(50),
@@ -101,7 +114,22 @@ internal fun ModeChip(modes: ModeState, onPick: (ModeAction) -> Unit) {
                         }
                     },
                     onClick = { open = false; if (a != current) onPick(a) },
-                    trailingIcon = if (a == current) ({ Icon(Icons.Filled.Check, "Current mode", Modifier.size(20.dp)) }) else null,
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (a == current) Icon(Icons.Filled.Check, "Current mode", Modifier.size(20.dp))
+                            if (a == defaultMode) {
+                                Text(
+                                    "DEFAULT", Modifier.padding(start = 8.dp), style = MonoLabel.copy(letterSpacing = 0.4.sp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                TextButton(
+                                    { open = false; if (DefaultMode.needsConfirm(a, defaultMode)) confirmSysadmin = true else onSetDefault(a) },
+                                    Modifier.heightIn(min = 48.dp),
+                                ) { Text("Set default", style = MaterialTheme.typography.labelMedium) }
+                            }
+                        }
+                    },
                     modifier = Modifier.heightIn(min = 56.dp),
                 )
             }

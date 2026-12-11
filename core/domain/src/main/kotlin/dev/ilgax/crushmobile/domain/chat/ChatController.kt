@@ -72,6 +72,7 @@ public class ChatController internal constructor(
             connection.events.collect { e ->
                 _state.update { ChatReducer.reduce(it, e) }
                 if (e is CrushEvent.Reconnected) runCatching { load() }
+                ChatReducer.compactionOutcome(e, sessionId)?.let(::showNotice)
                 // A turn ending or a session change moves the server's queue: look again (D52).
                 if (e is CrushEvent.RunCompleted && e.run.sessionId == sessionId) {
                     scheduleSnapshot()

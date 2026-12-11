@@ -63,6 +63,10 @@ import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import dev.ilgax.crushmobile.ui.components.pulse
+import dev.ilgax.crushmobile.ui.theme.crush
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -100,6 +104,8 @@ internal fun Composer(
     loadHistory: suspend (allSessions: Boolean) -> List<String>,
     modes: dev.ilgax.crushmobile.domain.chat.ModeState,
     onMode: (dev.ilgax.crushmobile.domain.workspace.ModeAction) -> Unit,
+    defaultMode: dev.ilgax.crushmobile.domain.workspace.ModeAction,
+    onSetDefaultMode: (dev.ilgax.crushmobile.domain.workspace.ModeAction) -> Unit,
     slash: SlashHost,
     drafts: dev.ilgax.crushmobile.domain.offline.SessionDrafts? = null,
     pills: @Composable () -> Unit = {},
@@ -214,11 +220,12 @@ internal fun Composer(
                 if (todoLabel != null) ComposerPill(todoLabel, { sheet = ComposerSheet.Todos })
             }
         }
+        state.compaction?.let { CompactionPill(it) }
         pills()
         if (attachments.isNotEmpty()) AttachmentChips(attachments, onRemove = { attachments.remove(it) })
         if (slashQuery != null) SlashList(commands?.let { dev.ilgax.crushmobile.domain.chat.SlashCatalog.filter(it, slashQuery) }, grouped = slashQuery.isEmpty(), onPick = ::runSlash)
         Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeChip(modes, onMode)
+            ModeChip(modes, defaultMode, onMode, onSetDefaultMode)
             if (state.canceling) {
                 Text("Tap Stop again to cancel the run", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
             } else if (model != null) {
@@ -252,7 +259,7 @@ internal fun Composer(
                     }
                 }),
                 enabled = enabled,
-                placeholder = { Text(if (state.busy) "Queue another message" else "Message Crush") },
+                placeholder = { Text(if (state.compaction != null) "Hang on..." else if (state.busy) "Queue another message" else "Message Crush") },
                 leadingIcon = {
                     Box {
                         val turn by animateFloatAsState(if (menu) 45f else 0f, label = "plus")
@@ -342,6 +349,28 @@ internal fun ComposerPill(text: String, onClick: () -> Unit, modifier: Modifier 
             .padding(horizontal = 12.dp, vertical = 6.dp),
         style = MonoLabel.copy(letterSpacing = 0.2.sp), color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
+}
+
+/**
+ * What a compaction is doing (D63): the server's `summarize` notification carries "Compacting · 12 Messages", then the
+ * progress of the checkpoint; the TUI shows it as a pill with a spinner until the closing notification (`done`) arrives.
+ * The first part is the label, the rest are joined with bullets.
+ */
+@Composable
+internal fun CompactionPill(note: String) {
+    val parts = note.split(" \u00b7 ")
+    Row(
+        Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).pulse(true).background(MaterialTheme.crush.busy, androidx.compose.foundation.shape.CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            parts.joinToString(" \u2022 "), style = MonoLabel.copy(letterSpacing = 0.2.sp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** The text [new] has and [old] lacks, when [new] is [old] with one block inserted. */

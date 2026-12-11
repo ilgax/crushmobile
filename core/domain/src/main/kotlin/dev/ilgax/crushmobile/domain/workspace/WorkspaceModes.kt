@@ -10,10 +10,48 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 
 /** What a mode switch is asked for (D54): the TUI's Shift+Tab steps and its two palette toggles. */
 public enum class ModeAction { Code, Plan, Yolo, Sysadmin }
+
+/** The default mode (`options.default_mode`, the TUI's mode menu "set default"): the mode every new session starts in. */
+public object DefaultMode {
+    /** The TUI holds back Sysadmin as the default until it is asked for twice (`ModeMenu.confirm`). */
+    public const val SYSADMIN_CONFIRM: String = "Sysadmin never asks and blocks nothing. Do that again to start every session in it."
+
+    public fun wire(action: ModeAction): String = when (action) {
+        ModeAction.Code -> "normal"
+        ModeAction.Plan -> "plan"
+        ModeAction.Yolo -> "yolo"
+        ModeAction.Sysadmin -> "sysadmin"
+    }
+
+    /** The default of the merged workspace [config]; unset or unknown is normal (coding). */
+    public fun of(config: JsonElement?): ModeAction {
+        val wire = (((config as? JsonObject)?.get("options") as? JsonObject)?.get("default_mode") as? JsonPrimitive)?.contentOrNull
+        return ModeAction.entries.firstOrNull { wire(it) == wire } ?: ModeAction.Code
+    }
+
+    public fun label(action: ModeAction): String = when (action) {
+        ModeAction.Code -> "Code"
+        ModeAction.Plan -> "Plan"
+        ModeAction.Yolo -> "Yolo"
+        ModeAction.Sysadmin -> "Sysadmin"
+    }
+
+    /** Making Sysadmin the default needs the second confirmation, unless it already is. */
+    public fun needsConfirm(target: ModeAction, current: ModeAction): Boolean = target == ModeAction.Sysadmin && current != ModeAction.Sysadmin
+
+    /** The toast after saving (`setDefaultMode`): a project config that sets its own default still wins, so [effective] may differ. */
+    public fun notice(target: ModeAction, effective: ModeAction): String =
+        if (effective != target) "Saved, but this project's config starts Crush in ${label(effective)} mode"
+        else "Crush now starts in ${label(target)} mode"
+}
 
 /**
  * The modes of a workspace (D54), following `ui.go`: the permission mode is live from `permission_mode_changed`,

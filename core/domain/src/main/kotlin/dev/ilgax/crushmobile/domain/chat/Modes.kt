@@ -44,7 +44,7 @@ public object ModeRules {
     public const val YOLO_BANNER: String = "System level commands stay blocked. The rest run unprompted."
     public const val SYSADMIN_BANNER: String = "All commands are unblocked. Use wisely."
     public const val CODE_BANNER: String = "Back to coding. Tools that need permission ask first."
-    public const val PLAN_READY_MARKER: String = "<!-- CRUSH_PLAN_READY -->"
+    public const val PLAN_READY_MARKER: String = PlanMarkers.READY
 
     /** The hidden message sent after a plan is accepted. */
     public const val IMPLEMENT_PLAN: String = "Implement the plan."
@@ -58,10 +58,7 @@ public object ModeRules {
     }
 
     /** The TUI's `PlanReadyMarkerPresent`: the marker alone on a line, optionally in inline-code backticks and with spaces. */
-    public fun planReady(text: String?): Boolean {
-        if (text == null || !text.contains(PLAN_READY_MARKER)) return false
-        return text.split("\n").any { it.trim().trim('`').trim() == PLAN_READY_MARKER }
-    }
+    public fun planReady(text: String?): Boolean = PlanMarkers.readyPresent(text)
 
     /** The permission mode after toggling [target]: [target] unless it is already active, then normal. */
     public fun toggled(current: PermissionMode, target: PermissionMode): PermissionMode =

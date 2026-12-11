@@ -11,7 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
-public enum class ToolStatus { Streaming, AwaitingPermission, Running, Done, Failed, Cancelled }
+/** [Warned] is a call the user denied, cancelled or interrupted ([ToolOutcome]): a calm warning, not a failure. */
+public enum class ToolStatus { Streaming, AwaitingPermission, Running, Done, Failed, Cancelled, Warned }
 
 /** A tool call as the chat card shows it. */
 public data class ToolItem(
@@ -30,6 +31,8 @@ public data class ToolItem(
     val params: JsonObject? = null,
     val meta: JsonObject? = null,
     val isError: Boolean = false,
+    /** Set when the user ended the call (denied, cancelled, interrupted); then [isError] is false and [status] is [ToolStatus.Warned]. */
+    val outcome: ToolOutcome? = null,
     /** When the call first appeared and when its result was recorded (Unix ms), for the elapsed timer. */
     val startedAtMs: Long? = null,
     val finishedAtMs: Long? = null,
@@ -52,7 +55,27 @@ public data class ToolImage(val data: String, val mimeType: String)
 public data class HookRun(val name: String, val matcher: String?, val decision: String, val reason: String?)
 
 /** The model and time line under a finished reply. */
-public data class ReplyFooter(val model: String, val provider: String?, val seconds: Long?)
+public data class ReplyFooter(
+    val model: String,
+    val provider: String?,
+    val seconds: Long?,
+    /** When the reply finished (Unix seconds), for the completion timestamp. */
+    val finishedAtSec: Long? = null,
+) {
+    /** The line under the reply: model, provider, "in 12s" and, when [stamp] is given, " • 14:05" (the TUI's `AssistantInfoItem`). */
+    public fun line(stamp: String?): String {
+        val head = listOfNotNull(model, provider?.let { "via $it" }, seconds?.let { "in ${duration(it * 1000)}" }).joinToString(" \u00b7 ")
+        return if (stamp.isNullOrBlank()) head else "$head \u2022 $stamp"
+    }
+
+    public companion object {
+        /** Milliseconds as the TUI's `FormatDuration`: "5s", "2m 3s". */
+        public fun duration(ms: Long): String {
+            val s = ms / 1000
+            return if (s < 60) "${s}s" else "${s / 60}m ${s % 60}s"
+        }
+    }
+}
 
 /** A finish the model did not complete normally; mirrors the TUI's REFUSED and TRUNCATED banners. */
 public data class ReplyNotice(val tag: String, val title: String, val details: String)
@@ -62,6 +85,9 @@ public data class UserImage(val name: String, val mimeType: String, val data: St
 public sealed interface Block {
     public data class Text(val text: String) : Block
     public data class Reasoning(val text: String, val finished: Boolean, val durationMs: Long?) : Block
+
+    /** A Plan mode reply drawn as a card (markers removed): [ready] once its ready marker arrived, open while it streams. */
+    public data class Plan(val text: String, val ready: Boolean) : Block
     public data class Tool(val tool: ToolItem) : Block
 }
 
@@ -200,7 +226,16 @@ public object ChatItems {
                     val v = p.value
                     blocks += Block.Reasoning(v.thinking, v.finishedAt != null && v.finishedAt != 0L, duration(v.startedAt, v.finishedAt))
                 }
-                is ContentPart.Text -> if (p.value.text.isNotBlank() && p.value.hidden != true) blocks += Block.Text(p.value.text)
+                is ContentPart.Text -> if (p.value.text.isNotBlank() && p.value.hidden != true) {
+                    val raw = p.value.text
+                    val stripped = PlanMarkers.strip(raw)
+                    // The TUI's `renderContent`: a ready marker closes the card, a start marker opens one while the reply streams.
+                    when {
+                        PlanMarkers.readyPresent(raw) -> blocks += Block.Plan(stripped, ready = true)
+                        finish == null && PlanMarkers.startPresent(raw) -> blocks += Block.Plan(stripped, ready = false)
+                        stripped.isNotBlank() -> blocks += Block.Text(stripped)
+                    }
+                }
                 is ContentPart.ToolCallPart -> blocks += Block.Tool(tool(m.id, p.value, ctx, finish?.reason))
                 else -> {}
             }
@@ -217,7 +252,10 @@ public object ChatItems {
         // The footer closes a turn that ended for good (the TUI's AssistantInfoItem): a normal end or a truncation.
         val footer = if (finish != null && (finish.reason == "end_turn" || finish.reason == "max_tokens")) {
             val seconds = if (lastUserAt > 0 && finish.time >= lastUserAt) finish.time - lastUserAt else null
-            ReplyFooter(m.modelName?.takeIf { it.isNotBlank() } ?: m.model.ifBlank { "Unknown Model" }, m.provider.ifBlank { null }, seconds)
+            ReplyFooter(
+                m.modelName?.takeIf { it.isNotBlank() } ?: m.model.ifBlank { "Unknown Model" }, m.provider.ifBlank { null }, seconds,
+                finishedAtSec = finish.time.takeIf { it > 0 },
+            )
         } else null
         return ChatItem.Assistant(
             m.id, blocks, streaming = finish == null, model = m.modelName ?: m.model.ifBlank { null }, problem = problem,
@@ -233,8 +271,9 @@ public object ChatItems {
         val live = ctx.live[call.id]
         val awaiting = call.id in ctx.awaiting
         val input = parseInput(call.input)
+        val outcome = if (result?.isError == true) ToolOutcome.of(result) else null
         val status = when {
-            result != null -> if (result.isError) ToolStatus.Failed else ToolStatus.Done
+            result != null -> if (outcome != null) ToolStatus.Warned else if (result.isError) ToolStatus.Failed else ToolStatus.Done
             awaiting -> ToolStatus.AwaitingPermission
             finishReason == "canceled" || finishReason == "permission_denied" || finishReason == "error" -> ToolStatus.Cancelled
             call.finished != true -> ToolStatus.Streaming
@@ -257,10 +296,10 @@ public object ChatItems {
             callId = call.id, name = call.name, summary = summary(call.name, input, call.input), status = status,
             input = prettyInput(call.input), output = result?.content?.takeIf { it.isNotBlank() } ?: live,
             diff = diffFor(call.name, input, result), file = file,
-            params = input, meta = meta, isError = result?.isError == true,
+            params = input, meta = meta, isError = result?.isError == true && outcome == null, outcome = outcome,
             startedAtMs = call.startedAtMs, finishedAtMs = result?.finishedAtMs, image = image,
             hooks = hooksOf(meta), nested = nestedTools, childSessionId = childId?.takeIf { call.name in NESTING },
-            dispatchLabel = label, dispatchRunning = label != null && label !in ctx.reported && result?.isError != true && status != ToolStatus.Cancelled,
+            dispatchLabel = label, dispatchRunning = label != null && label !in ctx.reported && result?.isError != true && status != ToolStatus.Cancelled && status != ToolStatus.Warned,
         )
     }
 

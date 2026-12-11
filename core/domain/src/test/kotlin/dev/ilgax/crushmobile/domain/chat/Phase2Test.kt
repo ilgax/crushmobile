@@ -66,7 +66,7 @@ class Phase2Test {
         val u = items[0] as ChatItem.User
         assertEquals("QUJD", u.images.single().data)
         val a = items[1] as ChatItem.Assistant
-        assertEquals(ReplyFooter("gpt", null, 7), a.footer)
+        assertEquals(ReplyFooter("gpt", null, 7, finishedAtSec = 107), a.footer)
     }
 
     @Test fun `refusals and truncations get a notice with the TUI's text and a tool-use turn gets no footer`() {

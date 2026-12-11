@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import dev.ilgax.crushmobile.domain.chat.DiffEngine
 import dev.ilgax.crushmobile.domain.chat.ToolItem
 import dev.ilgax.crushmobile.domain.chat.ToolStatus
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import dev.ilgax.crushmobile.ui.components.pulse
 import dev.ilgax.crushmobile.ui.theme.CodeStyle
@@ -132,10 +134,7 @@ internal fun cwdHint(root: String?, dir: String?, command: String): String? {
 }
 
 /** Seconds as the TUI's `FormatDuration`: "5s", "2m 3s". */
-internal fun formatDuration(ms: Long): String {
-    val s = ms / 1000
-    return if (s < 60) "${s}s" else "${s / 60}m ${s % 60}s"
-}
+internal fun formatDuration(ms: Long): String = dev.ilgax.crushmobile.domain.chat.ReplyFooter.duration(ms)
 
 /** Elapsed time of a call: ticks while it runs, then shows how long it took; blank under a second. */
 @Composable
@@ -182,6 +181,7 @@ fun ToolCard(tool: ToolItem) {
                     if (sub.isNotEmpty()) {
                         Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    tool.outcome?.let { WarnLine(it) }
                 }
                 tool.diff?.let {
                     Text("+${it.additions}", style = CodeStyle, color = c.diffAddFg); Spacer(Modifier.width(6.dp))
@@ -231,7 +231,8 @@ private fun HookLines(tool: ToolItem) {
 
 @Composable
 private fun ToolBody(tool: ToolItem, root: String?) {
-    val out = tool.output?.trimEnd().orEmpty()
+    // A denied, cancelled or interrupted call shows its short warning line in the header instead of the server's prose.
+    val out = if (tool.outcome != null) "" else tool.output?.trimEnd().orEmpty()
     val p = tool.params
     when (tool.name) {
         "view" -> {
@@ -486,7 +487,8 @@ private fun AgentCard(tool: ToolItem) {
                     shown.forEach { ToolCard(it) }
                 }
             }
-            val out = tool.output?.trim().orEmpty()
+            tool.outcome?.let { Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { WarnLine(it) } }
+            val out = if (tool.outcome != null) "" else tool.output?.trim().orEmpty()
             if (out.isNotEmpty() && !running && tool.status != ToolStatus.Streaming) {
                 Text(
                     out, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
@@ -506,5 +508,20 @@ internal fun StatusIcon(s: ToolStatus) {
         ToolStatus.Done -> Icon(Icons.Filled.Check, "Done", Modifier.size(16.dp), tint = c.success)
         ToolStatus.Failed -> Icon(Icons.Filled.Close, "Failed", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
         ToolStatus.Cancelled -> Icon(Icons.Filled.Close, "Cancelled", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
+        ToolStatus.Warned -> Icon(Icons.Filled.Warning, "Not run", Modifier.size(16.dp), tint = c.warning)
+    }
+}
+
+/** A call the user denied, cancelled or interrupted: the TUI's WARN tag and short text in the palette's warning colour (D63). */
+@Composable
+internal fun WarnLine(outcome: dev.ilgax.crushmobile.domain.chat.ToolOutcome) {
+    val c = MaterialTheme.crush
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "WARN", style = MonoLabel, fontWeight = FontWeight.Bold, color = Color(c.palette.bgBase),
+            modifier = Modifier.background(c.warning, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(outcome.text, style = MaterialTheme.typography.bodySmall, color = c.warning)
     }
 }

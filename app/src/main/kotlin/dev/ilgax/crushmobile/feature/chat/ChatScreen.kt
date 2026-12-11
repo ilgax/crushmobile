@@ -82,9 +82,10 @@ fun ChatScreen(
     val config by workspace.config.collectAsStateWithLifecycle()
     val choices = dev.ilgax.crushmobile.feature.crushsettings.rememberChoices(workspace, (config as? kotlinx.serialization.json.JsonObject)?.get("providers"))
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val slash = rememberSlashHost(chat, workspace, state, modes, config, choices, onNewSession, onSessionSettings, onInitialize) { msg ->
-        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
-    }
+    val toast = { msg: String -> android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show() }
+    val slash = rememberSlashHost(chat, workspace, state, modes, config, choices, onNewSession, onSessionSettings, onInitialize, toast)
+    val defaultMode = remember(config) { dev.ilgax.crushmobile.domain.workspace.DefaultMode.of(config) }
+    val showTimestamps = remember(config) { dev.ilgax.crushmobile.domain.chat.ReplyTimestamps.enabled(config) }
     val agentError by workspace.agentError.collectAsStateWithLifecycle()
     val touchHint by workspace.touchHint.collectAsStateWithLifecycle()
     val items = remember(state.messages, state.toolOutput, state.permissions, state.nested) {
@@ -98,6 +99,7 @@ fun ChatScreen(
     androidx.compose.runtime.CompositionLocalProvider(
         LocalWorkspaceRoot provides workspace.path,
         LocalOpenSubAgent provides { id -> stack.add(id) },
+        LocalReplyTimestamps provides showTimestamps,
     ) {
     Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.weight(1f)) {
@@ -137,7 +139,10 @@ fun ChatScreen(
             cost = state.session?.cost?.takeIf { it > 0 },
             onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue, onWarn = chat::reportWarning,
             loadHistory = chat::history,
-            modes = modes, onMode = chat::switchMode, slash = slash,
+            modes = modes, onMode = chat::switchMode, slash = slash, defaultMode = defaultMode,
+            onSetDefaultMode = { a ->
+                scope.launch { toast(try { workspace.setDefaultMode(a) } catch (e: java.io.IOException) { e.message ?: "Could not save the default mode" }) }
+            },
             pills = {
                 if (state.planReady && !state.planCardOpen && modes.input == dev.ilgax.crushmobile.domain.chat.InputMode.Plan) {
                     Row(Modifier.padding(bottom = 6.dp)) { androidx.compose.material3.AssistChip({ chat.reopenPlanCard() }, { Text("Plan ready: start coding?") }) }

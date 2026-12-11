@@ -51,6 +51,8 @@ public data class ChatState(
     val planReady: Boolean = false,
     /** The plan handoff card is showing. */
     val planCardOpen: Boolean = false,
+    /** The status of a compaction under way ("Compacting · 12 Messages"), from the server's `summarize` notifications; null when none runs. */
+    val compaction: String? = null,
     /** A short info notice, e.g. the banner after a mode switch; clears itself. */
     val notice: String? = null,
     /** Prompts of this session waiting in the outbox for a connection, or failed (D58). */
@@ -77,7 +79,8 @@ public object ChatReducer {
             if (e.run.sessionId != s.sessionId) s
             else s.copy(busy = false, error = e.run.error?.takeIf { it.isNotBlank() }, toolOutput = emptyMap())
         is CrushEvent.AgentNotice ->
-            if (e.event.type == "error" && (e.event.message.sessionId == s.sessionId || e.event.message.sessionId.isEmpty()))
+            if (e.event.type == AgentEventType.SUMMARIZE) summarizing(s, e.event)
+            else if (e.event.type == "error" && (e.event.message.sessionId == s.sessionId || e.event.message.sessionId.isEmpty()))
                 s.copy(error = e.event.error?.takeIf { it.isNotBlank() } ?: s.error)
             else s
         is CrushEvent.PermissionRequested ->
@@ -94,8 +97,25 @@ public object ChatReducer {
             else s.copy(question = e.request)
         is CrushEvent.QuestionBatchNotified ->
             if (e.notification.sessionId != s.sessionId) s else s.copy(question = s.question?.takeUnless { it.id == e.notification.batchId })
+        // The closing notification may have been lost with the stream; a stale progress line must not stay.
+        CrushEvent.Reconnected -> s.copy(compaction = null)
         else -> s
     }
+
+    /**
+     * A `summarize` notification (`notify.TypeSummarizing`): `progress` says what is happening while it runs, and `done`
+     * closes the pair with the outcome. Notifications are scoped to the session the client views, but a stray one is ignored.
+     */
+    private fun summarizing(s: ChatState, e: dev.ilgax.crushmobile.api.model.AgentEvent): ChatState =
+        if (e.sessionId != s.sessionId) s
+        else if (e.done == true) s.copy(compaction = null)
+        else s.copy(compaction = e.progress?.takeIf { it.isNotBlank() } ?: s.compaction)
+
+    /** The outcome the closing `summarize` notification reports (the TUI's toast), or null for anything else. */
+    public fun compactionOutcome(e: CrushEvent, sessionId: String): String? =
+        (e as? CrushEvent.AgentNotice)?.event?.takeIf {
+            it.type == AgentEventType.SUMMARIZE && it.sessionId == sessionId && it.done == true
+        }?.progress?.takeIf { it.isNotBlank() }
 
     /** The TUI's `handlePlanHandoff`: a plan-mode run that ended cleanly with the plan-ready marker, in this session. */
     public fun planHandoffDue(s: ChatState, run: dev.ilgax.crushmobile.api.model.RunComplete, input: InputMode): Boolean =
@@ -121,4 +141,9 @@ public object ChatReducer {
         val at = list.indexOfLast { it.createdAt <= m.createdAt } + 1
         return list.toMutableList().also { it.add(at, m) }
     }
+}
+
+/** `proto.AgentEventType` values of `agent_event`. */
+public object AgentEventType {
+    public const val SUMMARIZE: String = "summarize"
 }

@@ -110,6 +110,43 @@ public class WorkspaceSession internal constructor(
         _agentError.value?.let { throw it }
     }
 
+    /**
+     * Makes [target] the mode every new session starts in (`options.default_mode`, global scope as the TUI saves it),
+     * through the same settings controller as the settings screen. Returns the notice to show; throws [IOException] with
+     * Crush's message when it refuses.
+     */
+    public suspend fun setDefaultMode(target: ModeAction): String {
+        settings.setScope(ConfigScope.Global)
+        if (!settings.set("options.default_mode", emptyList(), kotlinx.serialization.json.JsonPrimitive(DefaultMode.wire(target)))) {
+            throw IOException(settings.error.value ?: "Crush rejected the change")
+        }
+        return DefaultMode.notice(target, DefaultMode.of(_config.value))
+    }
+
+    // ---- summarize (D63) ----
+
+    /** Summarizes [sessionId] with optional [instructions] and adopts the result. */
+    public suspend fun summarize(sessionId: String, instructions: String?) {
+        connection.withWorkspace { api.summarizeSession(it, sessionId, instructions) }
+    }
+
+    /** Writes a checkpoint without adopting it; the session keeps its full history until [acceptSummary]. */
+    public suspend fun previewSummary(sessionId: String, instructions: String?): dev.ilgax.crushmobile.api.SummaryPreview =
+        connection.withWorkspace { api.previewSummarize(it, sessionId, instructions) }
+
+    public suspend fun acceptSummary(sessionId: String, preview: dev.ilgax.crushmobile.api.SummaryPreview) {
+        connection.withWorkspace { api.acceptSummarizePreview(it, sessionId, preview) }
+    }
+
+    public suspend fun discardSummary(sessionId: String, preview: dev.ilgax.crushmobile.api.SummaryPreview) {
+        connection.withWorkspace { api.discardSummarizePreview(it, sessionId, preview.checkpointId) }
+    }
+
+    /** Undoes the session's latest compaction. */
+    public suspend fun undoSummary(sessionId: String) {
+        connection.withWorkspace { api.undoSummarize(it, sessionId) }
+    }
+
     private val _config = MutableStateFlow<JsonElement?>(null)
 
     /** The resolved workspace config as JSON; null until known. */

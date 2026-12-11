@@ -20,8 +20,8 @@ import java.util.concurrent.Executors
 /**
  * Minimal OpenAI-compatible `/v1/chat/completions` streaming mock.
  *
- * Crush sends two kinds of request to it: a title-generation call (no `tools`)
- * answered with a fixed title, and the agent turns (with `tools`) answered by
+ * Crush sends two kinds of request to it: a title-generation call or a compaction
+ * checkpoint (no `tools`) answered with a fixed text ("Mock title"), and the agent turns (with `tools`) answered by
  * [script].
  */
 class MockLlm(var script: (body: JsonObject, agentIndex: Int) -> Reply) : Closeable {
@@ -31,6 +31,9 @@ class MockLlm(var script: (body: JsonObject, agentIndex: Int) -> Reply) : Closea
     }
 
     val agentRequests = CopyOnWriteArrayList<JsonObject>()
+
+    /** Requests without `tools`: title generation and compaction checkpoints. */
+    val plainRequests = CopyOnWriteArrayList<JsonObject>()
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     val baseUrl: String get() = "http://127.0.0.1:${server.address.port}/v1"
 
@@ -49,6 +52,7 @@ class MockLlm(var script: (body: JsonObject, agentIndex: Int) -> Reply) : Closea
             agentRequests.add(body)
             script(body, idx)
         } else {
+            plainRequests.add(body)
             Reply.Text("Mock title")
         }
         ex.responseHeaders.add("Content-Type", "text/event-stream")

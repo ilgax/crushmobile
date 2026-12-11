@@ -60,7 +60,7 @@ fun OfflineChat(
                 Composer(
                     state = state, enabled = true, model = null, cost = null, drafts = drafts,
                     onSend = onSend, onStop = {}, onClearQueue = {}, onWarn = { warning = it },
-                    loadHistory = { emptyList() }, modes = ModeState(), onMode = {}, slash = slash,
+                    loadHistory = { emptyList() }, modes = ModeState(), onMode = {}, defaultMode = dev.ilgax.crushmobile.domain.workspace.ModeAction.Code, onSetDefaultMode = {}, slash = slash,
                 )
             }
         }

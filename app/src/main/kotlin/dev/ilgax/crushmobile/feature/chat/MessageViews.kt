@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -78,6 +79,9 @@ fun UserBubble(item: ChatItem.User) {
     }
 }
 
+/** Whether the completion timestamp shows under replies: false when `options.tui.timestamps` is `off` (D63). */
+internal val LocalReplyTimestamps = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
 fun AssistantView(item: ChatItem.Assistant) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -85,6 +89,7 @@ fun AssistantView(item: ChatItem.Assistant) {
             when (b) {
                 is Block.Text -> MessageMenu(b.text) { ChatMarkdown(b.text) }
                 is Block.Reasoning -> ReasoningBlock(b)
+                is Block.Plan -> MessageMenu(b.text) { PlanCard(b) }
                 is Block.Tool -> ToolCard(b.tool)
             }
         }
@@ -97,12 +102,43 @@ fun AssistantView(item: ChatItem.Assistant) {
         }
         item.notice?.let { ReplyNoticeCard(it) }
         item.footer?.let { f ->
-            Text(
-                listOfNotNull(f.model, f.provider?.let { "via $it" }, f.seconds?.let { "in ${formatDuration(it * 1000)}" }).joinToString(" \u00b7 "),
-                style = MonoLabel.copy(letterSpacing = 0.sp), color = MaterialTheme.colorScheme.outline,
-            )
+            val show = LocalReplyTimestamps.current
+            val is24 = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
+            val stamp = if (show) f.finishedAtSec?.let {
+                dev.ilgax.crushmobile.domain.chat.ReplyTimestamps.format(it, java.time.Instant.now(), java.time.ZoneId.systemDefault(), is24)
+            } else null
+            Text(f.line(stamp), style = MonoLabel.copy(letterSpacing = 0.sp), color = MaterialTheme.colorScheme.outline)
         }
         if (item.streaming && item.blocks.none { it is Block.Text || it is Block.Tool || it is Block.Reasoning }) TypingDots()
+    }
+}
+
+/**
+ * A Plan mode reply as a card (D63): the plan's markdown inside a rounded border in the Crush plan colour, as the TUI's
+ * `PlanBox` draws it. While the plan streams the card is open (a "Plan" label with a pulsing dot); once the ready marker
+ * arrived it shows "Plan ready". Crush saves a ready plan under `.crush/plans/` but only logs the file's path, so no event
+ * or message field tells a client where; the card does not name a path it cannot know.
+ */
+@Composable
+internal fun PlanCard(plan: Block.Plan) {
+    val accent = Color(MaterialTheme.crush.palette.plan)
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.5.dp, accent, shape).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!plan.ready) {
+                Box(Modifier.size(8.dp).pulse(true).background(accent, CircleShape))
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = accent)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(if (plan.ready) "PLAN READY" else "PLAN", style = MonoLabel, color = accent, modifier = Modifier.weight(1f))
+        }
+        ChatMarkdown(plan.text)
     }
 }
 

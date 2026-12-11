@@ -24,6 +24,7 @@ import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -68,6 +69,10 @@ public enum class Route(public val method: String, public val template: String) 
     UPDATE_SESSION("PUT", "/v1/workspaces/{id}/sessions/{sid}"),
     AUTO_APPROVE_SESSION("POST", "/v1/workspaces/{id}/sessions/{sid}/auto-approve"),
     SUMMARIZE_SESSION("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/summarize"),
+    UNDO_SUMMARIZE_SESSION("DELETE", "/v1/workspaces/{id}/agent/sessions/{sid}/summarize"),
+    SUMMARIZE_PREVIEW("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/summarize/preview"),
+    SUMMARIZE_PREVIEW_ACCEPT("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/summarize/preview/accept"),
+    SUMMARIZE_PREVIEW_DISCARD("DELETE", "/v1/workspaces/{id}/agent/sessions/{sid}/summarize/preview/{cid}"),
     ADD_SESSION_NOTE("POST", "/v1/workspaces/{id}/agent/sessions/{sid}/notes"),
     LIST_MESSAGES("GET", "/v1/workspaces/{id}/sessions/{sid}/messages"),
     GET_AGENT("GET", "/v1/workspaces/{id}/agent"),
@@ -157,6 +162,12 @@ public class CrushApi(
     // Responses are small and bounded; per-call timeouts keep a wedged tunnel from hanging forever.
     private val http: OkHttpClient = client.newBuilder()
         .callTimeout(java.time.Duration.ofSeconds(60))
+        .build()
+
+    // A compaction answers only when the model has written the checkpoint, which takes minutes on a long session.
+    private val slowHttp: OkHttpClient = client.newBuilder()
+        .readTimeout(java.time.Duration.ofMinutes(10))
+        .callTimeout(java.time.Duration.ofMinutes(10))
         .build()
 
     // ---- server ---------------------------------------------------------
@@ -255,10 +266,48 @@ public class CrushApi(
         call(Route.AUTO_APPROVE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId))
     }
 
-    /** Summarizes the session (compacts its context). */
-    public suspend fun summarizeSession(workspaceId: String, sessionId: String) {
-        call(Route.SUMMARIZE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId))
+    /**
+     * Summarizes the session (compacts its context) and adopts the result. [instructions] is optional emphasis
+     * ("focus on the failing tests"); blank sends no body, which keeps the default summarization. A busy session
+     * answers 500 "session is currently processing another request" ([SESSION_BUSY]).
+     */
+    public suspend fun summarizeSession(workspaceId: String, sessionId: String, instructions: String? = null) {
+        call(Route.SUMMARIZE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId), body = summarizeBody(instructions))
     }
+
+    /**
+     * Writes a checkpoint without adopting it: the session keeps its full history until [acceptSummarizePreview].
+     * An empty [SummaryPreview] (`checkpointId` blank) means there was nothing to summarize.
+     */
+    public suspend fun previewSummarize(workspaceId: String, sessionId: String, instructions: String? = null): SummaryPreview =
+        SummaryPreview(
+            call(
+                Route.SUMMARIZE_PREVIEW, mapOf("id" to workspaceId, "sid" to sessionId),
+                body = summarizeBody(instructions), serializer = JsonObject.serializer(),
+            ),
+        )
+
+    /** Adopts a previewed checkpoint; the preview goes back exactly as the server returned it (unknown fields included). */
+    public suspend fun acceptSummarizePreview(workspaceId: String, sessionId: String, preview: SummaryPreview) {
+        call(Route.SUMMARIZE_PREVIEW_ACCEPT, mapOf("id" to workspaceId, "sid" to sessionId), body = preview.raw.toString())
+    }
+
+    /** Throws away a previewed checkpoint and leaves the session unchanged. Refused for a checkpoint the session already uses. */
+    public suspend fun discardSummarizePreview(workspaceId: String, sessionId: String, checkpointId: String) {
+        call(Route.SUMMARIZE_PREVIEW_DISCARD, mapOf("id" to workspaceId, "sid" to sessionId, "cid" to checkpointId))
+    }
+
+    /**
+     * Undoes the session's latest compaction: the checkpoint is deleted, the messages it replaced are sent again
+     * (or the previous checkpoint is back in force). A session without a checkpoint (`summary_message_id` empty)
+     * answers 500 "this session has no compaction to undo", a busy one [SESSION_BUSY].
+     */
+    public suspend fun undoSummarize(workspaceId: String, sessionId: String) {
+        call(Route.UNDO_SUMMARIZE_SESSION, mapOf("id" to workspaceId, "sid" to sessionId))
+    }
+
+    private fun summarizeBody(instructions: String?): String? =
+        instructions?.trim()?.takeIf { it.isNotEmpty() }?.let { buildJsonObject { put("instructions", it) }.toString() }
 
     /** Leaves a note the agent reads with the session's next prompt; it starts no run. */
     public suspend fun addSessionNote(workspaceId: String, sessionId: String, text: String) {
@@ -676,7 +725,7 @@ public class CrushApi(
             else -> ByteArray(0).toRequestBody(null)
         }
         val req = Request.Builder().url(url(route, pathParams, query)).method(route.method, requestBody).build()
-        val response = http.newCall(req).await()
+        val response = (if (route == Route.SUMMARIZE_SESSION || route == Route.SUMMARIZE_PREVIEW) slowHttp else http).newCall(req).await()
         return withContext(Dispatchers.IO) {
             response.use { r ->
                 val text = r.body.string()
@@ -714,9 +763,11 @@ public class CrushApi(
         return trimmed.ifEmpty { "(empty body)" }
     }
 
-    internal companion object {
-        const val WORKSPACE_NOT_FOUND = "workspace not found"
-        val JSON = "application/json".toMediaType()
+    public companion object {
+        /** `agent.ErrSessionBusy`, the text of the 500 a summarize or undo gets while the session works. */
+        public const val SESSION_BUSY: String = "session is currently processing another request"
+        internal const val WORKSPACE_NOT_FOUND = "workspace not found"
+        internal val JSON = "application/json".toMediaType()
     }
 }
 

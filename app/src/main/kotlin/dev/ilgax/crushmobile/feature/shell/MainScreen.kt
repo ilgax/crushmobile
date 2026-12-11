@@ -146,7 +146,7 @@ fun MainScreen(vm: AppViewModel) {
                         }
                         val open = ws as? WorkspaceUi.Open
                         if (open != null && sessionId != null) SessionMenuButton(
-                            open.session, sessionId!!, onSettings = { vm.openSessionSettings(sessionId!!) },
+                            open.session, sessionId!!, busy = chatState?.busy == true, onSettings = { vm.openSessionSettings(sessionId!!) },
                             onFiles = { showFiles = true },
                             onDelete = { deleteTitle = sessionTitle ?: "New session" },
                         )
