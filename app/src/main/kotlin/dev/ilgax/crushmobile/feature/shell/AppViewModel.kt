@@ -231,6 +231,14 @@ class AppViewModel @Inject constructor(
     /** Pure black backgrounds in dark themes (Settings, Appearance). */
     val amoled: StateFlow<Boolean> = appearance.amoled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** Whether the CRUSH logo stretches a letter (Settings, Appearance; D69). */
+    val stretchLogo: StateFlow<Boolean> = appearance.stretchLogo.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** The open connection's Crush version for the logo, null until connected (D69). */
+    val crushVersion: StateFlow<String?> = connectionState
+        .map { (it as? ConnectionState.Connected)?.version?.version?.takeIf { v -> v.isNotBlank() } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private var connectJob: Job? = null
     private var workspaceJob: Job? = null
     private var chatJob: Job? = null

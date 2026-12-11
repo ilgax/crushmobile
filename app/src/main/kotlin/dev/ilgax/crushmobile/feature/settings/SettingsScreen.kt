@@ -122,6 +122,8 @@ class SettingsViewModel @Inject constructor(
 
     val amoled: StateFlow<Boolean> = appearance.amoled.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
     fun setAmoled(on: Boolean) { viewModelScope.launch { appearance.setAmoled(on) } }
+    val stretchLogo: StateFlow<Boolean> = appearance.stretchLogo.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, true)
+    fun setStretchLogo(on: Boolean) { viewModelScope.launch { appearance.setStretchLogo(on) } }
 
     val busyPromptMode: StateFlow<BusyPromptMode> = prompts.busyPromptMode.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, BusyPromptMode.Steer)
     fun setBusyPromptMode(mode: BusyPromptMode) { viewModelScope.launch { prompts.setBusyPromptMode(mode) } }
@@ -266,6 +268,13 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                 val amoled by vm.amoled.collectAsStateWithLifecycle()
                 SwitchRow(
                     "AMOLED black", checked = amoled, onCheckedChange = vm::setAmoled, icon = Icons.Filled.Settings,
+                )
+                GroupDivider()
+                val stretchLogo by vm.stretchLogo.collectAsStateWithLifecycle()
+                SwitchRow(
+                    "Stretch a letter in the CRUSH logo", checked = stretchLogo, onCheckedChange = vm::setStretchLogo,
+                    subtitle = "One letter of the logo is drawn wider, picked at random each time the app starts.",
+                    icon = Icons.Filled.Settings,
                 )
             }
 

@@ -52,9 +52,7 @@ fun EmptyState(
         modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CrushWordmark()
-        Spacer(Modifier.height(10.dp))
-        StripeDivider(Modifier.width(96.dp))
+        CrushWordmark(compact = false)
         Spacer(Modifier.height(20.dp))
         if (icon != null) {
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(64.dp)) {

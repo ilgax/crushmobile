@@ -27,4 +27,11 @@ class DataStoreAppearanceSettingsTest {
         s.setAmoled(false)
         assertEquals(false, s.amoled.first())
     }
+
+    @Test fun `logo stretch is on by default and persists`() = runBlocking {
+        val s = DataStoreAppearanceSettings(PreferenceDataStoreFactory.create(scope = scope) { File(dir, "b.preferences_pb") })
+        assertEquals(true, s.stretchLogo.first())
+        s.setStretchLogo(false)
+        assertEquals(false, s.stretchLogo.first())
+    }
 }

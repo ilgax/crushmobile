@@ -95,7 +95,7 @@ fun AppDrawer(vm: AppViewModel, drawerOpen: Boolean, closeDrawer: () -> Unit) {
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxSize()) {
             if (picked.isEmpty()) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 14.dp)) {
-                CrushWordmark()
+                CrushWordmark(compact = true)
                 Text("MOBILE CLIENT", Modifier.padding(top = 2.dp), style = MonoLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ picked = emptySet() }) { Icon(Icons.Filled.Close, "Exit selection") }

@@ -18,6 +18,8 @@ import dev.ilgax.crushmobile.feature.crushsettings.CrushSettingsHost
 import dev.ilgax.crushmobile.feature.prompts.PromptDialogs
 import dev.ilgax.crushmobile.feature.settings.SettingsScreen
 import dev.ilgax.crushmobile.feature.termux.TermuxSetupScreen
+import dev.ilgax.crushmobile.ui.components.LocalLogoOptions
+import dev.ilgax.crushmobile.ui.components.LogoOptions
 import dev.ilgax.crushmobile.ui.theme.CrushTheme
 
 /** The whole UI: themed with the open workspace's Crush palette (D26), one full screen at a time. */
@@ -26,7 +28,12 @@ fun AppRoot(vm: AppViewModel = hiltViewModel()) {
     val palette by vm.palette.collectAsStateWithLifecycle()
     val screen by vm.screen.collectAsStateWithLifecycle()
     val amoled by vm.amoled.collectAsStateWithLifecycle()
+    val stretchLogo by vm.stretchLogo.collectAsStateWithLifecycle()
+    val crushVersion by vm.crushVersion.collectAsStateWithLifecycle()
     CrushTheme(palette, amoled) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalLogoOptions provides LogoOptions(stretch = stretchLogo, version = crushVersion),
+        ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize()) {
                 when (val s = screen) {
@@ -63,6 +70,7 @@ fun AppRoot(vm: AppViewModel = hiltViewModel()) {
                 PromptDialogs(vm.prompts)
                 dev.ilgax.crushmobile.crash.CrashDialog()
             }
+        }
         }
     }
 }

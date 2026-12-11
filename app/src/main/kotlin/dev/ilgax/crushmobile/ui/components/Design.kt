@@ -230,18 +230,6 @@ fun StripeDivider(modifier: Modifier = Modifier, height: Dp = 6.dp) {
     }
 }
 
-/** "CRUSH" in bold monospace with the Crush gradient, for empty states. */
-@Composable
-fun CrushWordmark(modifier: Modifier = Modifier) {
-    Text(
-        "CRUSH", modifier,
-        style = TextStyle(
-            brush = crushGradient(), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-            fontSize = 28.sp, letterSpacing = 6.sp,
-        ),
-    )
-}
-
 /** Monospace box for command output and similar. */
 @Composable
 fun CodeBox(text: String, modifier: Modifier = Modifier) {
