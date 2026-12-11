@@ -41,6 +41,17 @@ class DataStoreProfileRepositoryTest {
     }
 
     @Test
+    fun `legacy termux name is migrated and custom names are kept`() = runBlocking {
+        val r = repo()
+        r.upsert(ConnectionProfile.termux("u0_a9").copy(name = ConnectionProfile.LEGACY_TERMUX_NAME))
+        r.upsert(remote.copy(name = ConnectionProfile.LEGACY_TERMUX_NAME))
+        assertEquals("This device", r.get(ConnectionProfile.TERMUX_ID)!!.name)
+        assertEquals(ConnectionProfile.LEGACY_TERMUX_NAME, r.get("r1")!!.name)
+        r.upsert(ConnectionProfile.termux("u0_a9").copy(name = "My phone"))
+        assertEquals("My phone", r.get(ConnectionProfile.TERMUX_ID)!!.name)
+    }
+
+    @Test
     fun `upsert replaces and delete removes`() = runBlocking {
         val r = repo()
         r.upsert(remote)

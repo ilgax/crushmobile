@@ -21,7 +21,11 @@ public class DataStoreProfileRepository(private val store: DataStore<Preferences
     override val profiles: Flow<List<ConnectionProfile>> = store.data.map { decode(it[key]) }
 
     private fun decode(text: String?): List<ConnectionProfile> =
-        if (text.isNullOrBlank()) emptyList() else runCatching { json.decodeFromString(ser, text) }.getOrDefault(emptyList())
+        if (text.isNullOrBlank()) emptyList() else runCatching { json.decodeFromString(ser, text) }.getOrDefault(emptyList()).map(::migrate)
+
+    /** D68: the Termux profile used to be called "This device (Termux)"; a name the user chose stays. */
+    private fun migrate(p: ConnectionProfile): ConnectionProfile =
+        if (p.id == ConnectionProfile.TERMUX_ID && p.name == ConnectionProfile.LEGACY_TERMUX_NAME) p.copy(name = ConnectionProfile.TERMUX_NAME) else p
 
     override suspend fun get(id: String): ConnectionProfile? = profiles.first().firstOrNull { it.id == id }
 

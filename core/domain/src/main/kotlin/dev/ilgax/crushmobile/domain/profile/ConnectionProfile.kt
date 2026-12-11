@@ -49,10 +49,14 @@ public data class ConnectionProfile(
         /** Fixed settings of the Termux profile (D11): its own sshd on loopback, key only. */
         public const val TERMUX_PORT: Int = 8122
         public const val TERMUX_ID: String = "local-termux"
+        public const val TERMUX_NAME: String = "This device"
+
+        /** Name the Termux profile had before D68; saved copies with exactly this name are renamed on load. */
+        public const val LEGACY_TERMUX_NAME: String = "This device (Termux)"
 
         /** The (single) local Termux profile; the user name is filled in by the onboarding. */
         public fun termux(user: String = "", crushCommand: String = DEFAULT_CRUSH_COMMAND): ConnectionProfile = ConnectionProfile(
-            id = TERMUX_ID, name = "This device (Termux)", kind = ProfileKind.LocalTermux, host = "127.0.0.1",
+            id = TERMUX_ID, name = TERMUX_NAME, kind = ProfileKind.LocalTermux, host = "127.0.0.1",
             port = TERMUX_PORT, user = user, auth = AuthKind.AppKey, crushCommand = crushCommand,
             socketPath = "~/.crush-mobile/crush.sock",
         )

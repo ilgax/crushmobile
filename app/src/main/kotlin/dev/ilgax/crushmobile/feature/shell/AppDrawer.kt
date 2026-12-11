@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -313,13 +316,30 @@ private fun SessionList(open: WorkspaceUi.Open, selectedId: String?, vm: AppView
         var confirm by remember { mutableStateOf<Session?>(null) }
         // Filter by title, fuzzy like Crush's session picker (D54).
         var query by rememberSaveable { mutableStateOf("") }
-        if (sessions.isNotEmpty()) androidx.compose.material3.OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), singleLine = true,
-            placeholder = { Text("Search sessions") },
-            leadingIcon = { Icon(Icons.Filled.Search, null) },
-            trailingIcon = if (query.isNotEmpty()) ({ IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear the search") } }) else null,
-            shape = RoundedCornerShape(24.dp),
-        )
+        // Not focusable until tapped, so opening the drawer does not move focus here and pop up the keyboard.
+        var searchActive by remember { mutableStateOf(false) }
+        val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        LaunchedEffect(drawerOpen) { if (!drawerOpen) { searchActive = false; focusManager.clearFocus() } }
+        LaunchedEffect(searchActive) { if (searchActive) { searchFocus.requestFocus(); keyboard?.show() } }
+        if (sessions.isNotEmpty()) Box {
+            androidx.compose.material3.OutlinedTextField(
+                query, { query = it },
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                    .focusProperties { canFocus = searchActive }
+                    .focusRequester(searchFocus),
+                singleLine = true,
+                placeholder = { Text("Search sessions") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                trailingIcon = if (query.isNotEmpty()) ({ IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear the search") } }) else null,
+                shape = RoundedCornerShape(24.dp),
+            )
+            if (!searchActive) Box(
+                Modifier.matchParentSize().padding(end = if (query.isNotEmpty()) 60.dp else 0.dp)
+                    .clickable(onClickLabel = "Search sessions") { searchActive = true },
+            )
+        }
         val shown = remember(sessions, query) { dev.ilgax.crushmobile.domain.chat.Fuzzy.filter(sessions, query) { it.title.ifBlank { "New session" } } }
         if (sessions.isNotEmpty() && shown.isEmpty()) {
             Text("No matches", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
