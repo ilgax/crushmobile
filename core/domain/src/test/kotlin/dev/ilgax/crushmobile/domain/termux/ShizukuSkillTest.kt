@@ -144,4 +144,88 @@ class ShizukuSkillTest {
         assertEquals(ShizukuProbe(true, "/a/b/rish", false), p)
         assertNull(ShizukuSkill.parseProbe("rish=\n").rishPath)
     }
+
+    private fun runInstallRish(): RishInstallResult {
+        val r = sh(ShizukuSkill.installRish)
+        return ShizukuSkill.parseInstallRish(r.exit, r.stdout, r.stderr)
+    }
+
+    private fun downloads(): Path = Files.createDirectories(tmp.resolve("storage/downloads"))
+
+    @Test
+    fun `installRish without storage access asks for it`() {
+        assertEquals(RishInstallResult.NeedsStorage, runInstallRish())
+        assertFalse(Files.exists(tmp.resolve("usr/bin/rish")))
+    }
+
+    @Test
+    fun `installRish with empty Downloads reports missing files`() {
+        downloads()
+        assertEquals(RishInstallResult.FilesMissing, runInstallRish())
+        Files.writeString(downloads().resolve("rish"), "echo hi\n")
+        assertEquals(RishInstallResult.FilesMissing, runInstallRish())
+    }
+
+    @Test
+    fun `installRish copies both files with the right modes and overwrites`() {
+        val bin = Files.createDirectories(tmp.resolve("usr/bin"))
+        Files.writeString(bin.resolve("rish"), "old\n")
+        Files.writeString(bin.resolve("rish_shizuku.dex"), "old")
+        bin.resolve("rish_shizuku.dex").toFile().setWritable(false)
+        Files.writeString(downloads().resolve("rish"), "echo new\n")
+        Files.writeString(downloads().resolve("rish_shizuku.dex"), "dex")
+        assertEquals(RishInstallResult.Installed, runInstallRish())
+        assertEquals("echo new\n", Files.readString(bin.resolve("rish")))
+        assertEquals("dex", Files.readString(bin.resolve("rish_shizuku.dex")))
+        assertTrue(Files.isExecutable(bin.resolve("rish")))
+        assertEquals("r--------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(bin.resolve("rish_shizuku.dex"))))
+        assertEquals("rwx------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(bin.resolve("rish"))))
+        // And the probe now finds it.
+        assertEquals(bin.resolve("rish").toString(), ShizukuSkill.parseProbe(sh(ShizukuSkill.probe).stdout).rishPath)
+    }
+
+    @Test
+    fun `installRish finds the newest pair in a subfolder`() {
+        val bin = Files.createDirectories(tmp.resolve("usr/bin"))
+        val old = Files.createDirectories(downloads().resolve("old export"))
+        val new = Files.createDirectories(downloads().resolve("shizuku"))
+        Files.writeString(old.resolve("rish"), "echo old\n")
+        Files.writeString(old.resolve("rish_shizuku.dex"), "old")
+        Files.writeString(new.resolve("rish"), "echo new\n")
+        Files.writeString(new.resolve("rish_shizuku.dex"), "new")
+        old.resolve("rish_shizuku.dex").toFile().setLastModified(1_000_000_000L)
+        new.resolve("rish_shizuku.dex").toFile().setLastModified(2_000_000_000L)
+        assertEquals(RishInstallResult.Installed, runInstallRish())
+        assertEquals("echo new\n", Files.readString(bin.resolve("rish")))
+    }
+
+    @Test
+    fun `installRish prefers the rish folder over a newer pair elsewhere`() {
+        val bin = Files.createDirectories(tmp.resolve("usr/bin"))
+        val pref = Files.createDirectories(downloads().resolve("rish"))
+        val other = Files.createDirectories(downloads().resolve("other"))
+        Files.writeString(pref.resolve("rish"), "echo pref\n")
+        Files.writeString(pref.resolve("rish_shizuku.dex"), "p")
+        Files.writeString(other.resolve("rish"), "echo other\n")
+        Files.writeString(other.resolve("rish_shizuku.dex"), "o")
+        pref.resolve("rish_shizuku.dex").toFile().setLastModified(1_000_000_000L)
+        other.resolve("rish_shizuku.dex").toFile().setLastModified(2_000_000_000L)
+        assertEquals(RishInstallResult.Installed, runInstallRish())
+        assertEquals("echo pref\n", Files.readString(bin.resolve("rish")))
+    }
+
+    @Test
+    fun `installRish ignores a dex without rish beside it`() {
+        Files.writeString(Files.createDirectories(downloads().resolve("x")).resolve("rish_shizuku.dex"), "d")
+        assertEquals(RishInstallResult.FilesMissing, runInstallRish())
+    }
+
+    @Test
+    fun `parseInstallRish maps exit codes and markers`() {
+        assertEquals(RishInstallResult.Installed, ShizukuSkill.parseInstallRish(0, "rish=installed\n"))
+        assertEquals(RishInstallResult.NeedsStorage, ShizukuSkill.parseInstallRish(10, "rish=need-storage\n"))
+        assertEquals(RishInstallResult.FilesMissing, ShizukuSkill.parseInstallRish(11, "rish=missing\n"))
+        assertEquals(RishInstallResult.Failed("copy failed"), ShizukuSkill.parseInstallRish(1, "", "copy failed\n"))
+        assertEquals(RishInstallResult.Failed("The script failed (exit 1)."), ShizukuSkill.parseInstallRish(1, ""))
+    }
 }

@@ -54,6 +54,7 @@ import dev.ilgax.crushmobile.domain.chat.BusyPromptMode
 import dev.ilgax.crushmobile.domain.profile.FolderSettings
 import dev.ilgax.crushmobile.domain.profile.ProfileRepository
 import dev.ilgax.crushmobile.domain.profile.SecretStore
+import dev.ilgax.crushmobile.domain.termux.RishInstallResult
 import dev.ilgax.crushmobile.domain.termux.ShizukuSkill
 import dev.ilgax.crushmobile.domain.termux.TermuxUnavailableException
 import dev.ilgax.crushmobile.session.TermuxRunCommand
@@ -96,6 +97,8 @@ data class ShizukuUiState(
     val error: String? = null,
     /** Output of the last "Check rish". */
     val checkResult: String? = null,
+    /** Non-error hint after "Install rish from Downloads" (e.g. grant storage, then tap again). */
+    val notice: String? = null,
 )
 
 @HiltViewModel
@@ -189,6 +192,33 @@ class SettingsViewModel @Inject constructor(
                 val r = termux.run(ShizukuSkill.check, SHIZUKU_TIMEOUT_MS)
                 val text = r.stdout.trim().ifEmpty { r.stderr.trim() }.ifEmpty { "No output (exit ${r.exitCode})." }
                 updateShizuku { it.copy(busy = false, checkResult = text) }
+            } catch (e: TermuxUnavailableException) {
+                updateShizuku { it.copy(busy = false, error = e.message) }
+            }
+        }
+    }
+
+    fun installRish() {
+        viewModelScope.launch {
+            updateShizuku { it.copy(busy = true, error = null, notice = null, checkResult = null) }
+            try {
+                val r = termux.run(ShizukuSkill.installRish, SHIZUKU_TIMEOUT_MS)
+                when (val res = ShizukuSkill.parseInstallRish(r.exitCode, r.stdout, r.stderr)) {
+                    RishInstallResult.NeedsStorage -> updateShizuku {
+                        it.copy(busy = false, notice = "Termux needs storage access to read Downloads. Grant the permission Android just asked for, then tap Install rish from Downloads again.")
+                    }
+                    RishInstallResult.FilesMissing -> updateShizuku {
+                        it.copy(busy = false, error = "rish and rish_shizuku.dex were not found in Downloads. In Shizuku open \"Use Shizuku in terminal apps\" \u203a Export files and export them into a folder named \"rish\" inside Downloads (Download/rish), then try again.")
+                    }
+                    is RishInstallResult.Failed -> updateShizuku { it.copy(busy = false, error = res.message) }
+                    RishInstallResult.Installed -> {
+                        val p = ShizukuSkill.parseProbe(termux.run(ShizukuSkill.probe, SHIZUKU_TIMEOUT_MS).stdout)
+                        updateShizuku { it.copy(rishPath = p.rishPath, probed = true) }
+                        val c = termux.run(ShizukuSkill.check, SHIZUKU_TIMEOUT_MS)
+                        val text = c.stdout.trim().ifEmpty { c.stderr.trim() }.ifEmpty { "No output (exit ${c.exitCode})." }
+                        updateShizuku { it.copy(busy = false, checkResult = text) }
+                    }
+                }
             } catch (e: TermuxUnavailableException) {
                 updateShizuku { it.copy(busy = false, error = e.message) }
             }
@@ -312,7 +342,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) 
                 )
             }
 
-            ShizukuSection(s.shizuku, vm::setShizukuSkill, vm::checkRish)
+            ShizukuSection(s.shizuku, vm::setShizukuSkill, vm::checkRish, vm::installRish)
         }
     }
     if (confirmRegen) {
@@ -338,9 +368,9 @@ private fun FolderField(label: String, initial: String, default: String, onChang
 private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
 @Composable
-private fun ShizukuSection(z: ShizukuUiState, onToggle: (Boolean) -> Unit, onCheck: () -> Unit) {
+private fun ShizukuSection(z: ShizukuUiState, onToggle: (Boolean) -> Unit, onCheck: () -> Unit, onInstallRish: () -> Unit) {
     val ctx = LocalContext.current
-    val launch = remember { ctx.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) }
+    val shizukuInstalled = remember { ctx.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) != null }
     val haptics = rememberHaptics()
     SettingsGroup("Shizuku") {
         SwitchRow(
@@ -362,17 +392,24 @@ private fun ShizukuSection(z: ShizukuUiState, onToggle: (Boolean) -> Unit, onChe
         )
         GroupDivider()
         SettingsRow("Check rish", icon = Icons.Filled.Refresh, onClick = { haptics.tap(); onCheck() }, enabled = z.termuxReady && !z.busy)
-        GroupDivider()
-        SettingsRow(
-            if (launch != null) "Open Shizuku" else "Get Shizuku", icon = Icons.Filled.Share,
-            onClick = {
-                val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/"))
-                runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            },
-        )
-        AnimatedVisibility(z.error != null || z.checkResult != null) {
+        if (z.termuxReady && z.probed && z.rishPath == null) {
+            GroupDivider()
+            SettingsRow("Install rish from Downloads", icon = Icons.Filled.Build, onClick = { haptics.tap(); onInstallRish() }, enabled = !z.busy)
+        }
+        if (!shizukuInstalled) {
+            GroupDivider()
+            SettingsRow(
+                "Get Shizuku", icon = Icons.Filled.Share,
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/"))
+                    runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                },
+            )
+        }
+        AnimatedVisibility(z.error != null || z.checkResult != null || z.notice != null) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 z.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                z.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 z.checkResult?.let { CodeBox(it) }
             }
         }

@@ -3,6 +3,20 @@ package dev.ilgax.crushmobile.domain.termux
 /** What [ShizukuSkill.probe] found in Termux. */
 public data class ShizukuProbe(val skillInstalled: Boolean, val rishPath: String?, val dexPresent: Boolean)
 
+/** Outcome of [ShizukuSkill.installRish], see [ShizukuSkill.parseInstallRish]. */
+public sealed interface RishInstallResult {
+    /** Copied into `$PREFIX/bin`. */
+    public data object Installed : RishInstallResult
+
+    /** Termux cannot read Downloads yet; `termux-setup-storage` was started so Android asks for the permission. */
+    public data object NeedsStorage : RishInstallResult
+
+    /** Downloads is readable but `rish` and `rish_shizuku.dex` are not both there. */
+    public data object FilesMissing : RishInstallResult
+
+    public data class Failed(val message: String) : RishInstallResult
+}
+
 /**
  * The "Shizuku skill": a Crush skill (SKILL.md) installed into Crush's global skills directory
  * in Termux, so Crush can look at and control the device through Shizuku's `rish`.
@@ -127,6 +141,54 @@ public object ShizukuSkill {
         echo "$out"
         exit "$code"
     """.trimIndent() + "\n"
+
+    /**
+     * Copies `rish` and `rish_shizuku.dex` (exported from Shizuku to Downloads) into `$PREFIX/bin`.
+     * Uses the `rish` folder inside Downloads when it holds both files, otherwise searches `~/storage/downloads` (Termux's link after `termux-setup-storage`) and
+     * `/storage/emulated/0/Download` and their subfolders (up to 3 levels; Shizuku's export lands in a
+     * folder the user picked) for a folder holding both files, newest first. Prints `rish=installed` (exit 0), `rish=need-storage` (exit 10,
+     * after starting `termux-setup-storage`) or `rish=missing` (exit 11).
+     */
+    public val installRish: String = $$"""
+        SRC=""
+        DEX=""
+        READABLE=0
+        NL="$(printf '\n_')"; NL="${NL%_}"
+        OLDIFS="$IFS"
+        for d in "$HOME/storage/downloads" "/storage/emulated/0/Download"; do
+          if [ -d "$d" ] && [ -r "$d" ] && ls "$d" >/dev/null 2>&1; then
+            READABLE=1
+            if [ -f "$d/rish/rish" ] && [ -f "$d/rish/rish_shizuku.dex" ]; then DEX="$d/rish/rish_shizuku.dex"; break; fi
+            IFS="$NL"
+            for f in $(find -L "$d" -maxdepth 3 -type f -name rish_shizuku.dex 2>/dev/null); do
+              if [ -f "$(dirname "$f")/rish" ] && { [ -z "$DEX" ] || [ "$f" -nt "$DEX" ]; }; then DEX="$f"; fi
+            done
+            IFS="$OLDIFS"
+          fi
+        done
+        [ -n "$DEX" ] && SRC="$(dirname "$DEX")"
+        if [ -z "$SRC" ]; then
+          if [ "$READABLE" = 0 ]; then
+            command -v termux-setup-storage >/dev/null 2>&1 && termux-setup-storage </dev/null >/dev/null 2>&1 || true
+            echo "rish=need-storage"; exit 10
+          fi
+          echo "rish=missing"; exit 11
+        fi
+        BIN="${PREFIX:-/data/data/com.termux/files/usr}/bin"
+        mkdir -p "$BIN"
+        rm -f "$BIN/rish" "$BIN/rish_shizuku.dex"
+        cp "$SRC/rish" "$BIN/rish" && cp "$SRC/rish_shizuku.dex" "$BIN/rish_shizuku.dex" || { echo "copy failed" >&2; exit 1; }
+        chmod 700 "$BIN/rish"
+        chmod 400 "$BIN/rish_shizuku.dex"
+        echo "rish=installed"
+    """.trimIndent() + "\n"
+
+    public fun parseInstallRish(exitCode: Int, stdout: String, stderr: String = ""): RishInstallResult = when {
+        exitCode == 0 && stdout.lineSequence().any { it.trim() == "rish=installed" } -> RishInstallResult.Installed
+        exitCode == 10 || stdout.lineSequence().any { it.trim() == "rish=need-storage" } -> RishInstallResult.NeedsStorage
+        exitCode == 11 || stdout.lineSequence().any { it.trim() == "rish=missing" } -> RishInstallResult.FilesMissing
+        else -> RishInstallResult.Failed(stderr.ifBlank { stdout }.trim().ifEmpty { "The script failed (exit $exitCode)." })
+    }
 
     public fun parseProbe(stdout: String): ShizukuProbe {
         val kv = stdout.lineSequence().mapNotNull { l ->
