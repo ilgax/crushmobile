@@ -136,6 +136,9 @@ fun ChatScreen(
             }
         }
         sessionId?.let { sid -> workspace.terminals?.let { dev.ilgax.crushmobile.feature.terminal.TerminalDock(it, sid) } }
+        val usageState by workspace.usage.collectAsStateWithLifecycle()
+        val usageConfig by workspace.config.collectAsStateWithLifecycle()
+        val usageParts = remember(usageState, usageConfig) { dev.ilgax.crushmobile.domain.usage.UsageDisplay.of(usageState, usageConfig).headerParts() }
         val drafts = remember(workspace, sessionId) { workspace.drafts(sessionId) }
         // Keyed by the chat, not the session id, so the composer survives its first send making the session.
         androidx.compose.runtime.key(chat) {
@@ -144,6 +147,7 @@ fun ChatScreen(
             unsent = state.unsent, onUnsentTaken = chat::clearUnsent,
             model = state.model?.let { listOfNotNull(it.name, it.provider, it.reasoning).joinToString(" · ") },
             cost = state.session?.cost?.takeIf { it > 0 },
+            usage = usageParts,
             onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue, onWarn = chat::reportWarning,
             loadHistory = chat::history,
             modes = modes, onMode = chat::switchMode, slash = slash, defaultMode = defaultMode,

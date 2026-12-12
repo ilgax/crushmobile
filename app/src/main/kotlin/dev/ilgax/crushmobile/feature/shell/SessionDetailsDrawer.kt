@@ -42,6 +42,8 @@ import dev.ilgax.crushmobile.domain.chat.SessionFiles
 import dev.ilgax.crushmobile.domain.session.ContextUsage
 import dev.ilgax.crushmobile.domain.session.SessionFormat
 import dev.ilgax.crushmobile.domain.session.SessionSummary
+import dev.ilgax.crushmobile.domain.usage.UsageDisplay
+import dev.ilgax.crushmobile.domain.usage.UsageFormat
 import dev.ilgax.crushmobile.domain.workspace.LspState
 import dev.ilgax.crushmobile.domain.workspace.LspStatus
 import dev.ilgax.crushmobile.domain.workspace.WorkspaceSession
@@ -139,6 +141,11 @@ internal fun SessionDetailsDrawer(
                             )
                         }
                     }
+                    // As the sidebar's ModelInfo: the Hyper balance, then one line per limit the model draws from (D74).
+                    val usageState by ws.usage.collectAsStateWithLifecycle()
+                    val usage = remember(usageState, config) { UsageDisplay.of(usageState, config) }
+                    usage.credits?.let { Text("\u25c6 ${UsageFormat.credits(it)} Hypercredits", Modifier.padding(top = 6.dp), style = CodeStyle, color = muted) }
+                    usage.meters.forEach { Text("\u25c6 " + it.summary(System.currentTimeMillis()), Modifier.padding(top = 2.dp), style = CodeStyle, color = muted) }
                 }
             }
 

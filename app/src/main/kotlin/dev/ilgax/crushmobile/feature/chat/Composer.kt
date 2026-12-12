@@ -98,7 +98,7 @@ import dev.ilgax.crushmobile.domain.chat.ChatState
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun Composer(
-    state: ChatState, enabled: Boolean, model: String?, cost: Double?,
+    state: ChatState, enabled: Boolean, model: String?, cost: Double?, usage: List<String> = emptyList(),
     onSend: (String, List<PendingAttachment>) -> Unit, onStop: () -> Unit, onClearQueue: () -> Unit,
     onWarn: (String) -> Unit,
     loadHistory: suspend (allSessions: Boolean) -> List<String>,
@@ -239,7 +239,7 @@ internal fun Composer(
                 Text("Tap Stop again to cancel the run", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
             } else if (model != null) {
                 Text(
-                    model + (cost?.let { " \u00b7 $" + "%.2f".format(it) } ?: ""),
+                    model + (cost?.let { " \u00b7 $" + "%.2f".format(it) } ?: "") + usage.joinToString("") { " \u00b7 $it" },
                     style = MonoLabel.copy(letterSpacing = 0.sp), color = MaterialTheme.colorScheme.outline,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )

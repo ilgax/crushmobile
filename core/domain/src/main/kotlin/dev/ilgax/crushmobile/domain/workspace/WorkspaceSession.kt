@@ -260,6 +260,16 @@ public class WorkspaceSession internal constructor(
 
     private val _details = MutableStateFlow(WorkspaceStatus())
 
+    private val providerUsage = dev.ilgax.crushmobile.domain.usage.ProviderUsage(
+        scope, _config,
+        refreshToken = { id -> connection.withWorkspace { api.refreshOAuthToken(it, id) }; refreshConfig() },
+        connected = { connection.state.value == ConnState.Connected },
+        busy = { _sessions.value.any { it.isBusy } },
+    )
+
+    /** Hyper credits and the provider quota meters (D74), read from the phone; show them with `UsageDisplay.of(it, config)`. */
+    public val usage: StateFlow<dev.ilgax.crushmobile.domain.usage.UsageState> get() = providerUsage.state
+
     /** LSP servers, MCP servers, skills and the git branch, live from events and polls; what the details drawer and the top bar show. */
     public val details: StateFlow<WorkspaceStatus> = _details.asStateFlow()
 
@@ -422,6 +432,7 @@ public class WorkspaceSession internal constructor(
         offline?.let { o -> o.seen?.let { st -> runCatching { tracker.loadSeen(st.load(o.connectionId, path)) } } }
         runCatching { refreshSessions() }
         startGitPoll()
+        providerUsage.start()
         refreshStatus()
     }
 
@@ -450,6 +461,7 @@ public class WorkspaceSession internal constructor(
             }
             is CrushEvent.RunCompleted -> {
                 tracker.runCompleted(e.run.sessionId)
+                providerUsage.turnFinished()
                 _sessions.value = _sessions.value.map { if (it.id == e.run.sessionId) it.copy(isBusy = false) else it }
                 // A queued prompt may have started the next run; the list knows.
                 runCatching { refreshSessions() }
