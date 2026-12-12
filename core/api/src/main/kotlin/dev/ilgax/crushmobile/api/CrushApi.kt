@@ -92,6 +92,13 @@ public enum class Route(public val method: String, public val template: String) 
     STOP_LSPS("POST", "/v1/workspaces/{id}/lsps/stop"),
     LIST_SKILLS("GET", "/v1/workspaces/{id}/skills"),
     SKILLS_CONFIG_DISABLED("POST", "/v1/workspaces/{id}/skills/config-disabled"),
+    SKILLS_DISABLED("GET", "/v1/workspaces/{id}/skills/disabled"),
+    SKILLS_SET_DISABLED("POST", "/v1/workspaces/{id}/skills/disabled"),
+    SKILLS_ENABLED("GET", "/v1/workspaces/{id}/skills/enabled"),
+    MCP_DISABLED("GET", "/v1/workspaces/{id}/mcp/disabled"),
+    MCP_SET_DISABLED("POST", "/v1/workspaces/{id}/mcp/disabled"),
+    MCP_ENABLED("GET", "/v1/workspaces/{id}/mcp/enabled"),
+    MCP_CONFIG_DISABLED("POST", "/v1/workspaces/{id}/mcp/config-disabled"),
     MCP_STATES("GET", "/v1/workspaces/{id}/mcp/states"),
     MCP_PENDING_AUTH("GET", "/v1/workspaces/{id}/mcp/pending-auth"),
     MCP_AUTH_URL("GET", "/v1/workspaces/{id}/mcp/auth-url"),
@@ -499,6 +506,42 @@ public class CrushApi(
             Route.SKILLS_CONFIG_DISABLED, mapOf("id" to workspaceId),
             body = buildJsonObject { put("name", name); put("disabled", disabled) }.toString(),
         )
+    }
+
+    // Repository-scoped toggles (the TUI's Toggle MCPs / Toggle Skills, Local scope) and the config flag (Global scope).
+
+    private fun toggleBody(name: String, disabled: Boolean) =
+        buildJsonObject { put("name", name); put("disabled", disabled) }.toString()
+
+    /** The skills disabled for this repository (a repo override; the server answers `null` for none). */
+    public suspend fun skillsDisabled(workspaceId: String): List<String> =
+        call(Route.SKILLS_DISABLED, mapOf("id" to workspaceId), serializer = listSer<String>().nullable).orEmpty()
+
+    /** The config-disabled skills enabled for this repository. */
+    public suspend fun skillsEnabled(workspaceId: String): List<String> =
+        call(Route.SKILLS_ENABLED, mapOf("id" to workspaceId), serializer = listSer<String>().nullable).orEmpty()
+
+    /** Disables or enables a skill for this repository only; takes effect from the next message. */
+    public suspend fun setSkillDisabled(workspaceId: String, name: String, disabled: Boolean) {
+        call(Route.SKILLS_SET_DISABLED, mapOf("id" to workspaceId), body = toggleBody(name, disabled))
+    }
+
+    /** The MCP servers disabled for this repository. */
+    public suspend fun mcpDisabled(workspaceId: String): List<String> =
+        call(Route.MCP_DISABLED, mapOf("id" to workspaceId), serializer = listSer<String>().nullable).orEmpty()
+
+    /** The config-disabled MCP servers enabled for this repository. */
+    public suspend fun mcpEnabled(workspaceId: String): List<String> =
+        call(Route.MCP_ENABLED, mapOf("id" to workspaceId), serializer = listSer<String>().nullable).orEmpty()
+
+    /** Disables or enables an MCP server for this repository only; the running client stops or starts at once. */
+    public suspend fun setMcpDisabled(workspaceId: String, name: String, disabled: Boolean) {
+        call(Route.MCP_SET_DISABLED, mapOf("id" to workspaceId), body = toggleBody(name, disabled))
+    }
+
+    /** Sets an MCP server's `disabled` flag in the global config (a repo override still wins). */
+    public suspend fun setMcpConfigDisabled(workspaceId: String, name: String, disabled: Boolean) {
+        call(Route.MCP_CONFIG_DISABLED, mapOf("id" to workspaceId), body = toggleBody(name, disabled))
     }
 
     public suspend fun mcpStates(workspaceId: String): Map<String, dev.ilgax.crushmobile.api.model.MCPClientInfo> =

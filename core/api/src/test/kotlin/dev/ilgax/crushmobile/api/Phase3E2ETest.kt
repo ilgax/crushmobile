@@ -152,6 +152,53 @@ class Phase3E2ETest {
         c.close()
     }
 
+    @Test
+    fun `repository toggles round trip for an MCP server and a skill`() = runBlocking {
+        val (s, _) = setup(beforeStart = { srv ->
+            val script = srv.root.resolve("mcp_server.py")
+            Files.writeString(script, MCP_SERVER)
+            Files.writeString(srv.project.resolve(".crush.json"), """{"mcp":{"demo":{"type":"stdio","command":"python3","args":["$script"]}}}""")
+            val dir = Files.createDirectories(srv.home.resolve(".agents/skills/demo-skill"))
+            Files.writeString(dir.resolve("SKILL.md"), "---\nname: demo-skill\ndescription: Does a demo\n---\nBody.\n")
+        }) { _, _ -> MockLlm.Reply.Text("ok") }
+        val api = s.api()
+        val c = conn(s)
+        val ws = c.open()
+        api.initAgent(ws.id)
+        suspend fun state(want: String) {
+            val deadline = System.currentTimeMillis() + 30_000
+            while (api.mcpStates(ws.id)["demo"]?.state != want && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(250)
+            assertEquals(want, api.mcpStates(ws.id)["demo"]?.state, "server log:\n${s.log()}")
+        }
+        state("connected")
+
+        // Local MCP off: the override is stored and the running client stops; on again records the enabled override.
+        api.setMcpDisabled(ws.id, "demo", true)
+        assertEquals(listOf("demo"), api.mcpDisabled(ws.id))
+        assertEquals(emptyList<String>(), api.mcpEnabled(ws.id))
+        state("disabled")
+        api.setMcpDisabled(ws.id, "demo", false)
+        assertEquals(emptyList<String>(), api.mcpDisabled(ws.id))
+        assertEquals(listOf("demo"), api.mcpEnabled(ws.id))
+        state("connected")
+
+        // The config flag (Global) is a separate store; the repo override keeps the running client up.
+        api.setMcpConfigDisabled(ws.id, "demo", true)
+        state("connected")
+        assertEquals(emptyList<String>(), api.mcpDisabled(ws.id))
+
+        // Skills: a local disable is an override; enabling a config-disabled one records an enabled override.
+        api.setSkillDisabled(ws.id, "demo-skill", true)
+        assertEquals(listOf("demo-skill"), api.skillsDisabled(ws.id))
+        api.setSkillDisabled(ws.id, "demo-skill", false)
+        assertEquals(emptyList<String>(), api.skillsDisabled(ws.id))
+        assertEquals(emptyList<String>(), api.skillsEnabled(ws.id))
+        api.setSkillConfigDisabled(ws.id, "demo-skill", true)
+        api.setSkillDisabled(ws.id, "demo-skill", false)
+        assertEquals(listOf("demo-skill"), api.skillsEnabled(ws.id))
+        c.close()
+    }
+
     private companion object {
         /** A minimal stdio MCP server: one prompt, `greet`, taking a required `who`. */
         val MCP_SERVER = """

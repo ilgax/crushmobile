@@ -288,7 +288,61 @@ public class WorkspaceSession internal constructor(
     }
 
     /** Re-reads LSP, MCP and skills (the TUI's TTL backstop for events lost with the stream); also run when the drawer opens. */
-    public fun refreshStatus() { lspRefresh.request(); mcpRefresh.request(); skillsRefresh.request() }
+    public fun refreshStatus() { lspRefresh.request(); mcpRefresh.request(); skillsRefresh.request(); overridesRefresh.request() }
+
+    private val _overrides = MutableStateFlow(RepoOverrides())
+    private val overridesRefresh = Coalesced(scope) { refreshOverrides() }
+
+    /** This repository's MCP and skill toggles (D75); the drawer and the settings page overlay them on the config. */
+    public val overrides: StateFlow<RepoOverrides> = _overrides.asStateFlow()
+
+    /** Fails open like the TUI's `refreshSkillOverrides`: an older server or a failed read keeps what is shown. */
+    private suspend fun refreshOverrides() {
+        val next = runCatching {
+            connection.withWorkspace { id ->
+                RepoOverrides(
+                    api.mcpDisabled(id).toSet(), api.mcpEnabled(id).toSet(),
+                    api.skillsDisabled(id).toSet(), api.skillsEnabled(id).toSet(),
+                )
+            }
+        }.getOrNull() ?: return
+        _overrides.value = next
+    }
+
+    /**
+     * Turns an MCP server off or on for this repository or in the config (the TUI's Toggle MCPs). Local stops or starts the
+     * running client at once; Global only writes the flag. Throws [java.io.IOException] when Crush refuses; the shown state
+     * is then re-read from the server.
+     */
+    public suspend fun setMcpDisabled(name: String, disabled: Boolean, scope: ToggleScope) {
+        try {
+            if (scope == ToggleScope.Local) {
+                _overrides.update { it.withMcp(name, disabled) }
+                connection.withWorkspace { api.setMcpDisabled(it, name, disabled) }
+            } else {
+                connection.withWorkspace { api.setMcpConfigDisabled(it, name, disabled) }
+                refreshConfig()
+            }
+        } finally {
+            refreshOverrides(); mcpRefresh.request()
+        }
+    }
+
+    /** Turns a skill off or on for this repository or in the config; takes effect from the next message, no restart (the TUI's Toggle Skills). */
+    public suspend fun setSkillDisabled(name: String, disabled: Boolean, scope: ToggleScope) {
+        try {
+            if (scope == ToggleScope.Local) {
+                val configDisabled = name in RepoToggles.configDisabledSkills(_config.value)
+                _overrides.update { it.withSkill(name, disabled, configDisabled) }
+                connection.withWorkspace { api.setSkillDisabled(it, name, disabled) }
+            } else {
+                connection.withWorkspace { api.setSkillConfigDisabled(it, name, disabled) }
+                refreshConfig()
+            }
+        } finally {
+            refreshOverrides(); skillsRefresh.request()
+        }
+    }
 
     private suspend fun refreshLsps() {
         val info = runCatching { connection.withWorkspace { api.listLsps(it) } }.getOrNull() ?: return

@@ -28,15 +28,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ilgax.crushmobile.api.model.MCPClientInfo
 import dev.ilgax.crushmobile.api.model.SkillInfo
+import dev.ilgax.crushmobile.domain.settings.ConfigScope
 import dev.ilgax.crushmobile.domain.settings.Restart
 import dev.ilgax.crushmobile.domain.settings.SettingsCatalog
+import dev.ilgax.crushmobile.domain.workspace.RepoToggles
+import dev.ilgax.crushmobile.domain.workspace.ToggleScope
 import dev.ilgax.crushmobile.ui.components.GroupHeader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 private fun MCPClientInfo.loaded() = state == "connected" || state == "starting"
 
@@ -86,18 +87,35 @@ fun McpSkillsPage(env: SettingsEnv) {
             OutlinedButton({ env.scope.launch { note = runCatching { env.session.withApi { a, id -> a.mcpDockerDisable(id) } }.fold({ "Docker MCP disabled." }, { it.message }); load() } }) { Text("Disable") }
         }
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        GroupHeader("Skills on and off")
-        val disabled = (env.controller.value("options.disabled_skills") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-        (skills.map { it.name } + disabled).distinct().forEach { n ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(n, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(n !in disabled, { on ->
-                    env.scope.launch { env.controller.perform(Restart.Agent) { env.session.withApi { a, id -> a.setSkillConfigDisabled(id, n, !on) } }; load() }
-                })
+        // The TUI's Toggle MCPs / Toggle Skills (D75): Global writes the config flag, "This project" the repository's override
+        // (not .crush/crush.json). Servers stop and start at once and skills apply from the next message, so no restart is asked.
+        val toggleScope = if (env.controller.scope.value == ConfigScope.Project) ToggleScope.Local else ToggleScope.Global
+        val overrides by env.session.overrides.collectAsStateWithLifecycle()
+        GroupHeader(if (toggleScope == ToggleScope.Local) "MCP servers on and off (this project)" else "MCP servers on and off (global)")
+        RepoToggles.mcpRows(env.config, states.values.toList(), overrides).forEach { r ->
+            ToggleRow(r.name, r.status(toggleScope).takeIf { it != "connected" }, r.on(toggleScope)) { on ->
+                env.scope.launch { env.controller.perform(Restart.None) { env.session.setMcpDisabled(r.name, !on, toggleScope) }; load() }
+            }
+        }
+        GroupHeader(if (toggleScope == ToggleScope.Local) "Skills on and off (this project)" else "Skills on and off (global)")
+        RepoToggles.skillRows(env.config, live.skills, overrides).forEach { r ->
+            ToggleRow(r.name, null, r.on(toggleScope)) { on ->
+                env.scope.launch { env.controller.perform(Restart.None) { env.session.setSkillDisabled(r.name, !on, toggleScope) }; load() }
             }
         }
         OutlinedButton({ load() }) { Text("Refresh") }
     })
+}
+
+@Composable
+private fun ToggleRow(name: String, note: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyMedium)
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(on, onChange)
+    }
 }
 
 @Composable

@@ -17,6 +17,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +47,8 @@ import dev.ilgax.crushmobile.domain.usage.UsageDisplay
 import dev.ilgax.crushmobile.domain.usage.UsageFormat
 import dev.ilgax.crushmobile.domain.workspace.LspState
 import dev.ilgax.crushmobile.domain.workspace.LspStatus
+import dev.ilgax.crushmobile.domain.workspace.RepoToggles
+import dev.ilgax.crushmobile.domain.workspace.ToggleScope
 import dev.ilgax.crushmobile.domain.workspace.WorkspaceSession
 import dev.ilgax.crushmobile.feature.chat.SummarizeDialog
 import dev.ilgax.crushmobile.ui.components.GroupHeader
@@ -88,6 +91,11 @@ internal fun SessionDetailsDrawer(
     val session = sessions.firstOrNull { it.id == sessionId }
     val details by ws.details.collectAsStateWithLifecycle()
     val config by ws.config.collectAsStateWithLifecycle()
+    val overrides by ws.overrides.collectAsStateWithLifecycle()
+    val mcpRows = remember(config, details.mcps, overrides) { RepoToggles.mcpRows(config, details.mcps, overrides) }
+    val skillRows = remember(config, details.skills, overrides) { RepoToggles.skillRows(config, details.skills, overrides) }
+    // The switches are this project's overrides (the TUI's Local scope, D75); a refusal shows as a toast.
+    fun guarded(block: suspend () -> Unit) = scope.launch { try { block() } catch (e: IOException) { toast(e.message ?: "Crush rejected the change") } }
     // As the TUI's TTL backstop: whatever events were missed are read again when the drawer is shown.
     LaunchedEffect(open) { if (open) { ws.refreshStatus(); onRefreshModel() } }
 
@@ -170,11 +178,20 @@ internal fun SessionDetailsDrawer(
             if (details.lsps.isEmpty()) None() else details.lsps.forEach { LspRow(it) }
 
             GroupHeader("MCPs")
-            if (details.mcps.isEmpty()) None() else details.mcps.forEach { McpRow(it) }
+            if (mcpRows.isEmpty()) None() else mcpRows.forEach { r ->
+                McpRow(r.info.copy(state = r.status(ToggleScope.Local))) {
+                    Switch(r.on(ToggleScope.Local), { on -> guarded { ws.setMcpDisabled(r.name, !on, ToggleScope.Local) } })
+                }
+            }
 
             GroupHeader("Skills")
-            if (details.skills.isEmpty()) None() else details.skills.forEach {
-                StatusRow(if (it.failed) MaterialTheme.colorScheme.error else MaterialTheme.crush.success, it.name, if (it.failed) "error" else "")
+            if (skillRows.isEmpty()) None() else skillRows.forEach { r ->
+                val off = r.localDisabled
+                StatusRow(
+                    if (r.failed) MaterialTheme.colorScheme.error else if (off) MaterialTheme.colorScheme.outline else MaterialTheme.crush.success,
+                    r.name, if (r.failed) "error" else if (off) "disabled" else "",
+                    trailing = { Switch(r.on(ToggleScope.Local), { on -> guarded { ws.setSkillDisabled(r.name, !on, ToggleScope.Local) } }) },
+                )
             }
 
             HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
@@ -203,7 +220,7 @@ private fun ActionRow(text: String, onClick: () -> Unit) {
 
 /** A dot, a name and a short note (the sidebar's `common.Status`). */
 @Composable
-private fun StatusRow(dot: Color, name: String, note: String, pulsing: Boolean = false, extra: @Composable () -> Unit = {}) {
+private fun StatusRow(dot: Color, name: String, note: String, pulsing: Boolean = false, trailing: (@Composable () -> Unit)? = null, extra: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         StatusDot(dot, 8.dp, Modifier.pulse(pulsing))
         Spacer(Modifier.width(10.dp))
@@ -213,6 +230,7 @@ private fun StatusRow(dot: Color, name: String, note: String, pulsing: Boolean =
             Text(note, Modifier.weight(1f, fill = false), style = MonoLabel.copy(letterSpacing = 0.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         extra()
+        if (trailing != null) { Spacer(Modifier.weight(1f)); trailing() }
     }
 }
 
@@ -264,7 +282,7 @@ private fun LspRow(l: LspStatus) {
 
 /** One MCP server: its state and, when connected, its tool, prompt and resource counts (`mcp.go`). */
 @Composable
-private fun McpRow(m: MCPClientInfo) {
+private fun McpRow(m: MCPClientInfo, trailing: (@Composable () -> Unit)? = null) {
     val c = MaterialTheme.crush
     val dot = when (m.state) {
         "connected" -> c.success
@@ -282,5 +300,5 @@ private fun McpRow(m: MCPClientInfo) {
         "error" -> m.error?.takeIf { it.isNotBlank() }?.let { "error: $it" } ?: "error"
         else -> m.state
     }
-    StatusRow(dot, m.name, note, pulsing = m.state == "starting")
+    StatusRow(dot, m.name, note, pulsing = m.state == "starting", trailing = trailing)
 }
