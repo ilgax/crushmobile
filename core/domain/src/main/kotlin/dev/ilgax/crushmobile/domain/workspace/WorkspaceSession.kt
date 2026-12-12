@@ -13,6 +13,7 @@ import dev.ilgax.crushmobile.api.model.Workspace
 import dev.ilgax.crushmobile.api.model.MCPPrompt
 import dev.ilgax.crushmobile.api.model.SkillInfo
 import dev.ilgax.crushmobile.api.model.UpdateAvailable
+import dev.ilgax.crushmobile.domain.chat.AgentEventType
 import dev.ilgax.crushmobile.domain.chat.ChatController
 import dev.ilgax.crushmobile.domain.chat.CommandFileSource
 import dev.ilgax.crushmobile.domain.chat.CustomCommand
@@ -117,8 +118,30 @@ public class WorkspaceSession internal constructor(
         val hasSmall = (_config.value as? JsonObject)?.get("models")?.let { (it as? JsonObject)?.containsKey("small") } == true
         if (!hasSmall) connection.withWorkspace { api.setPreferredModel(it, "small", HYPER_PROVIDER_ID, PRISM_FLASH_MODEL_ID) }
         retryAgentInit()
+        if (_reAuth.value == HYPER_PROVIDER_ID) _reAuth.value = null
         _agentError.value?.let { throw it }
     }
+
+    /**
+     * Stores the OAuth [token] of an account sign-in (ChatGPT, Grok, Copilot) the way the TUI does after `ActionCompleteOAuth`:
+     * `SetProviderAPIKey(ScopeGlobal, providerId, token)` through `config/provider-key` (kind oauth). The server writes
+     * `providers.<id>.oauth` (and `api_key` for all but ChatGPT), sets Copilot up and, for ChatGPT and Grok, fetches the
+     * models the account grants. The config is re-read and the agent rebuilt (`UpdateAgentModel`), so a turn waiting for a
+     * re-sign-in goes on. No model is chosen: that is the model picker's job, as in the TUI.
+     */
+    public suspend fun saveAccountToken(providerId: String, token: JsonElement) {
+        connection.withWorkspace { api.setProviderOAuthToken(it, providerId, token) }
+        refreshConfig()
+        if (_agentError.value != null) retryAgentInit() else runCatching { connection.withWorkspace { api.updateAgent(it) } }
+        if (_reAuth.value == providerId) _reAuth.value = null
+    }
+
+    private val _reAuth = MutableStateFlow<String?>(null)
+
+    /** The provider whose credential Crush asked to sign in again (`notify.TypeReAuthenticate`), until dismissed or signed in. */
+    public val reAuthenticate: StateFlow<String?> = _reAuth.asStateFlow()
+
+    public fun dismissReAuthenticate() { _reAuth.value = null }
 
     /**
      * Makes [target] the mode every new session starts in (`options.default_mode`, global scope as the TUI saves it),
@@ -541,6 +564,9 @@ public class WorkspaceSession internal constructor(
             is CrushEvent.PermissionModeChanged -> if (e.action != EventAction.Deleted) modes.setPermissionFromServer(e.event.mode)
             is CrushEvent.TerminalCallRequested -> terminals?.handle(e.call) { id, r -> answerTerminal(id, r) }
             is CrushEvent.UpdateAvailableEvent -> _update.value = e.update
+            // `agent_event` with type `re_authenticate` and the provider_id (internal/server/events.go maps `notify.Notification`).
+            is CrushEvent.AgentNotice ->
+                if (e.event.type == AgentEventType.RE_AUTHENTICATE) e.event.providerId?.takeIf { it.isNotBlank() }?.let { _reAuth.value = it }
             is CrushEvent.ConfigChangedEvent -> runCatching { refreshConfig() }
             // The event shows at once; the TUI then re-reads the states, as there is no replay for a missed one.
             is CrushEvent.LspChanged -> { _details.update { it.copy(lsps = StatusReducer.applyLsp(it.lsps, e.action, e.event)) }; lspRefresh.request() }

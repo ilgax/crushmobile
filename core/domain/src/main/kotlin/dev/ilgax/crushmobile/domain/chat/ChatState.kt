@@ -156,4 +156,7 @@ public object ChatReducer {
 /** `proto.AgentEventType` values of `agent_event`. */
 public object AgentEventType {
     public const val SUMMARIZE: String = "summarize"
+
+    /** `notify.TypeReAuthenticate`: the credential of `provider_id` was refused and the user must sign in again. */
+    public const val RE_AUTHENTICATE: String = "re_authenticate"
 }

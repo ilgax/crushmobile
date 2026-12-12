@@ -52,6 +52,8 @@ import android.os.Build
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.ilgax.crushmobile.domain.hyper.HyperAuthClient
 import dev.ilgax.crushmobile.domain.hyper.HyperSignIn
+import dev.ilgax.crushmobile.domain.oauth.AccountProvider
+import dev.ilgax.crushmobile.domain.oauth.ProviderSignIn
 import okhttp3.OkHttpClient
 import java.util.UUID
 import javax.inject.Inject
@@ -719,10 +721,35 @@ class AppViewModel @Inject constructor(
         _hyperSignIn.value = null
     }
 
+    private val _providerSignIn = MutableStateFlow<ProviderSignIn?>(null)
+
+    /** The running ChatGPT, Grok or GitHub Copilot sign-in (D76), shown as a sheet. */
+    val providerSignIn: StateFlow<ProviderSignIn?> = _providerSignIn.asStateFlow()
+
+    /** Starts the account sign-in of [provider] (the flows run on the phone; only the token goes to the Crush server). */
+    fun startProviderSignIn(provider: AccountProvider) {
+        val ws = openSession() ?: return
+        _providerSignIn.value?.cancel()
+        _providerSignIn.value = ProviderSignIn(provider, OkHttpClient(), ws, viewModelScope).also { it.start() }
+    }
+
+    /** A re-authenticate prompt (D76): the providers with an account sign-in start it, Hyper its own. Returns false for any other. */
+    fun startReSignIn(providerId: String): Boolean {
+        if (providerId == "hyper") { startHyperSignIn(); return true }
+        val p = AccountProvider.byId(providerId) ?: return false
+        startProviderSignIn(p)
+        return true
+    }
+
+    fun closeProviderSignIn() {
+        _providerSignIn.value?.cancel()
+        _providerSignIn.value = null
+    }
+
     fun retryAgent() {
         val ws = openSession() ?: return
         viewModelScope.launch { ws.retryAgentInit() }
     }
 
-    override fun onCleared() { _chat.value?.stop(); _hyperSignIn.value?.cancel() }
+    override fun onCleared() { _chat.value?.stop(); _hyperSignIn.value?.cancel(); _providerSignIn.value?.cancel() }
 }

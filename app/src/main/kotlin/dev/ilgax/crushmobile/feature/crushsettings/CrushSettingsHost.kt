@@ -146,6 +146,8 @@ fun CrushSettingsHost(session: WorkspaceSession, cfgScope: ConfigScope, title: S
         }
     }
     signIn?.let { dev.ilgax.crushmobile.feature.chat.HyperSignInSheet(it, onClose = app::closeHyperSignIn) }
+    val accountSignIn by app.providerSignIn.collectAsStateWithLifecycle()
+    accountSignIn?.let { dev.ilgax.crushmobile.feature.chat.ProviderSignInSheet(it, onClose = app::closeProviderSignIn) }
     val current = route.last()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

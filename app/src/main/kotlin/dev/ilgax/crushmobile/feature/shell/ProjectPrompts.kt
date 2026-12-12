@@ -60,3 +60,21 @@ internal fun UpdateBanner(ws: WorkspaceSession) {
         Banner(UpdateNotice.text(it), Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = BannerKind.Info, onDismiss = ws::dismissUpdate)
     }
 }
+
+/**
+ * `notify.TypeReAuthenticate` (D76): Crush's credential for a provider was refused, and the TUI opens that provider's sign-in
+ * (`handleReAuthenticate`). The banner offers the same sign-in; a provider without an account flow here only gets the notice.
+ */
+@Composable
+internal fun ReAuthBanner(ws: WorkspaceSession, onSignIn: (String) -> Boolean) {
+    val id by ws.reAuthenticate.collectAsStateWithLifecycle()
+    id?.let { provider ->
+        val name = if (provider == "hyper") "Charm Hyper" else dev.ilgax.crushmobile.domain.oauth.AccountProvider.byId(provider)?.displayName ?: provider
+        val canSignIn = provider == "hyper" || dev.ilgax.crushmobile.domain.oauth.AccountProvider.byId(provider) != null
+        Banner(
+            "Your $name sign-in was refused. Sign in again to continue.", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            kind = BannerKind.Warning, actionLabel = if (canSignIn) "Sign in" else null, onAction = if (canSignIn) ({ onSignIn(provider) }) else null,
+            onDismiss = ws::dismissReAuthenticate,
+        )
+    }
+}

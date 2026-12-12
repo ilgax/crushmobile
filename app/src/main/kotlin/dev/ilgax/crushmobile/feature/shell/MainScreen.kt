@@ -260,6 +260,8 @@ private fun ConnectedChat(
 ) {
     val sessionLoading by vm.sessionLoading.collectAsStateWithLifecycle()
     val hyperSignIn by vm.hyperSignIn.collectAsStateWithLifecycle()
+    val accountSignIn by vm.providerSignIn.collectAsStateWithLifecycle()
+    accountSignIn?.let { dev.ilgax.crushmobile.feature.chat.ProviderSignInSheet(it, onClose = vm::closeProviderSignIn) }
     val offline by vm.offlineView.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
     val reconnecting by vm.reconnecting.collectAsStateWithLifecycle()
@@ -284,7 +286,7 @@ private fun ConnectedChat(
                 it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = dev.ilgax.crushmobile.ui.components.BannerKind.Warning,
             )
         }
-        (workspace as? WorkspaceUi.Open)?.let { UpdateBanner(it.session) }
+        (workspace as? WorkspaceUi.Open)?.let { UpdateBanner(it.session); ReAuthBanner(it.session, vm::startReSignIn) }
         when (workspace) {
             null -> WorkspaceChooser(vm)
             is WorkspaceUi.Opening ->
@@ -305,7 +307,7 @@ private fun ConnectedChat(
                     onOpenTerminal = { vm.selectTab(Tab.Terminal) }, onRetryAgent = vm::retryAgent,
                     hyperSignIn = hyperSignIn, onUsePrism = vm::startHyperSignIn, onCloseSignIn = vm::closeHyperSignIn,
                     onNewSession = vm::newSession, onSessionSettings = { sessionId?.let(vm::openSessionSettings) },
-                    onInitialize = vm::initializeProject,
+                    onInitialize = vm::initializeProject, onSignIn = vm::startProviderSignIn,
                 )
             }
         }

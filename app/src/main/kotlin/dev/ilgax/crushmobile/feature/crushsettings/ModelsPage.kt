@@ -34,6 +34,7 @@ import dev.ilgax.crushmobile.api.ConfigPath
 import dev.ilgax.crushmobile.domain.settings.ConfigSchema
 import dev.ilgax.crushmobile.domain.settings.Restart
 import dev.ilgax.crushmobile.domain.settings.SettingsCatalog
+import dev.ilgax.crushmobile.domain.oauth.AccountProvider
 import dev.ilgax.crushmobile.feature.shell.AppViewModel
 import dev.ilgax.crushmobile.ui.components.GroupHeader
 import dev.ilgax.crushmobile.ui.components.GradientButton
@@ -99,6 +100,7 @@ fun ModelsPage(env: SettingsEnv, app: AppViewModel = hiltViewModel()) {
         ModelCard(type, title, choices, env)
     }
     HyperCard(env, app)
+    AccountsCard(env, app)
     GroupHeader("Providers")
     ProviderList(env, choices)
     TieredBody(
@@ -222,6 +224,44 @@ private fun HyperCard(env: SettingsEnv, app: AppViewModel) {
                 }) { Text("Sign out") }
             }
         }
+    }
+}
+
+/**
+ * Sign in with a ChatGPT, Grok or GitHub Copilot account (D76), as the TUI's provider list does. ChatGPT and Grok also take an
+ * API key, so (as `auth_method.go`) a provider that is not signed in first asks which one; the key goes to the provider's page.
+ */
+@Composable
+private fun AccountsCard(env: SettingsEnv, app: AppViewModel) {
+    var choosing by remember { mutableStateOf<AccountProvider?>(null) }
+    Card(colors = settingsCardColors(), shape = SettingsCardShape, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Accounts", style = MaterialTheme.typography.titleSmall)
+            AccountProvider.entries.forEach { p ->
+                val signedIn = env.controller.value("providers.*.oauth", p.id) != null
+                val hasKey = !signedIn && p.offersApiKey && (env.controller.value("providers.*.api_key", p.id) as? JsonPrimitive)?.contentOrNull.orEmpty().isNotBlank()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.displayName, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (signedIn) "Signed in" else if (hasKey) "API key set" else "Not signed in",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    OutlinedButton({ if (signedIn || !p.offersApiKey) app.startProviderSignIn(p) else choosing = p }) {
+                        Text(if (signedIn) "Sign in again" else "Sign in")
+                    }
+                }
+            }
+        }
+    }
+    choosing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { choosing = null }, title = { Text("Authenticate with ${p.displayName}") },
+            text = { Text("How would you like to authenticate?") },
+            confirmButton = { TextButton({ choosing = null; app.startProviderSignIn(p) }) { Text(p.accountLabel.replaceFirstChar { it.uppercase() }) } },
+            dismissButton = { TextButton({ choosing = null; env.navigate("entity/${SettingsCatalog.provider.id}/${p.id}") }) { Text("API key") } },
+        )
     }
 }
 

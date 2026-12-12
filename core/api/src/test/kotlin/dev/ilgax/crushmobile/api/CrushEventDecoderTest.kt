@@ -135,6 +135,16 @@ class CrushEventDecoderTest {
     }
 
     @Test
+    fun reAuthenticateNotification() {
+        // internal/server/events.go: a notify.Notification becomes an agent_event whose type is "re_authenticate".
+        val e = decode<CrushEvent.AgentNotice>(
+            ev("agent_event", "created", """{"type":"re_authenticate","message":{"parts":[]},"provider_id":"openai"}"""),
+        )
+        assertEquals("re_authenticate", e.event.type)
+        assertEquals("openai", e.event.providerId)
+    }
+
+    @Test
     fun permissionRequest() {
         val e = decode<CrushEvent.PermissionRequested>(
             ev("permission_request", "created", """{"id":"b8a6","session_id":"bdc7","tool_call_id":"call_8f2b1c","tool_name":"bash","description":"Execute command: go test ./...","action":"execute","params":{"description":"Run the tests","command":"go test ./...","working_dir":"/home/me/src/app","run_in_background":false,"auto_background_after":0},"path":"/home/me/src/app","danger":"deletes files"}"""),

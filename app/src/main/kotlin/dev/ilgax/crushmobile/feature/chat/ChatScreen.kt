@@ -75,6 +75,7 @@ fun ChatScreen(
     onNewSession: () -> Unit,
     onSessionSettings: () -> Unit,
     onInitialize: () -> Unit,
+    onSignIn: (dev.ilgax.crushmobile.domain.oauth.AccountProvider) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val state by chat.state.collectAsStateWithLifecycle()
@@ -126,7 +127,7 @@ fun ChatScreen(
         touchHint?.let {
             Banner(it, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), kind = BannerKind.Warning)
         }
-        agentError?.let { AgentNotReady(it.message.orEmpty(), onRetryAgent, onOpenTerminal, onUsePrism) }
+        agentError?.let { AgentNotReady(it.message.orEmpty(), onRetryAgent, onOpenTerminal, onUsePrism, onSignIn) }
         if (state.planCardOpen && modes.input == dev.ilgax.crushmobile.domain.chat.InputMode.Plan) {
             Box(Modifier.padding(horizontal = 12.dp)) {
                 PlanHandoffCard(
@@ -235,7 +236,11 @@ internal fun MessageList(
 }
 
 @Composable
-private fun AgentNotReady(message: String, onRetry: () -> Unit, onTerminal: () -> Unit, onUsePrism: () -> Unit) {
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun AgentNotReady(
+    message: String, onRetry: () -> Unit, onTerminal: () -> Unit, onUsePrism: () -> Unit,
+    onSignIn: (dev.ilgax.crushmobile.domain.oauth.AccountProvider) -> Unit,
+) {
     val missing = message.contains("configuration is missing", ignoreCase = true)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
@@ -248,6 +253,12 @@ private fun AgentNotReady(message: String, onRetry: () -> Unit, onTerminal: () -
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (missing) GradientButton("Use Prism (Charm Hyper)", onUsePrism, Modifier.fillMaxWidth())
+        if (missing) {
+            Text("Or sign in with an account:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                dev.ilgax.crushmobile.domain.oauth.AccountProvider.entries.forEach { p -> OutlinedButton({ onSignIn(p) }) { Text(p.displayName) } }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (missing) {
                 OutlinedButton(onRetry) { Text("Retry") }
