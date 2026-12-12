@@ -20,6 +20,10 @@ import dev.ilgax.crushmobile.domain.chat.CustomCommand
 import dev.ilgax.crushmobile.domain.chat.CustomCommands
 import dev.ilgax.crushmobile.domain.chat.PendingAttachment
 import dev.ilgax.crushmobile.domain.credential.CredentialPrompt
+import dev.ilgax.crushmobile.domain.mention.FileReadLog
+import dev.ilgax.crushmobile.domain.mention.MentionFileSource
+import dev.ilgax.crushmobile.domain.mention.MentionLimits
+import dev.ilgax.crushmobile.domain.mention.recordFileReads
 import dev.ilgax.crushmobile.domain.offline.ChatOutbox
 import dev.ilgax.crushmobile.domain.offline.Debouncer
 import dev.ilgax.crushmobile.domain.offline.DraftKey
@@ -79,12 +83,30 @@ public class WorkspaceSession internal constructor(
     private val scope: CoroutineScope,
     files: ((WorkspaceSession) -> ConfigFileSource)? = null,
     commandFiles: ((WorkspaceSession) -> CommandFileSource)? = null,
+    mentionFiles: ((WorkspaceSession) -> MentionFileSource)? = null,
     private val offline: OfflineBinding? = null,
     private val busyPromptMode: () -> dev.ilgax.crushmobile.domain.chat.BusyPromptMode = { dev.ilgax.crushmobile.domain.chat.BusyPromptMode.Queue },
     /** The agent's terminals running on this device (D66); null when the setting is off. */
     public val terminals: TerminalHost? = null,
 ) {
     private val commandSource: CommandFileSource? = commandFiles?.invoke(this)
+    private val mentionSource: MentionFileSource? = mentionFiles?.invoke(this)
+
+    /** The files the chats of this workspace read through `@` mentions, recorded with the file tracker when a prompt goes out (D77). */
+    internal val fileReads = FileReadLog()
+
+    /** True when the files of the workspace can be listed and read for an `@` mention (over SSH, D77). */
+    public val canMention: Boolean get() = mentionSource != null
+
+    /**
+     * The `@` list (`completions.Open`): the workspace's files below the limits of `options.tui.completions`, ignore rules
+     * applied, sorted. Throws [IOException] when they cannot be listed.
+     */
+    public suspend fun listMentionFiles(): List<String> {
+        val src = mentionSource ?: return emptyList()
+        val limits = MentionLimits.of(_config.value)
+        return src.list(limits.depth, limits.items)
+    }
     public val path: String get() = connection.path
     public val workspace: StateFlow<Workspace?> get() = connection.workspace
     public val connectionState: StateFlow<WorkspaceConnection.State> get() = connection.state
@@ -488,8 +510,9 @@ public class WorkspaceSession internal constructor(
                         if (!ready) { delay(OUTBOX_RETRY_MS); continue }
                         val out = flusher.flush(
                             o.connectionId, path, { sid -> _sessions.value.any { it.id == sid } },
-                            create = { createSession(NEW_SESSION_TITLE).id.also { _createdByOutbox.tryEmit(it) } },
+                            create = { createSession(NEW_SESSION_TITLE).id.also { fileReads.bind(it); _createdByOutbox.tryEmit(it) } },
                         ) { item, atts ->
+                            recordFileReads(connection, api, fileReads, item.sessionId, scope)
                             connection.withWorkspace { api.sendPrompt(it, item.sessionId, item.id, item.prompt, atts.map { a -> a.toWire() }, item.hidden) }
                         }
                         if (out == OutboxFlusher.Outcome.Done) break
@@ -653,7 +676,7 @@ public class WorkspaceSession internal constructor(
         val chat = ChatController(
             connection, api, sessionId, scope, modes, chatOutbox(),
             snaps?.let { st -> { snap -> st.saveTranscript(offline.connectionId, path, snap) } },
-            busyPromptMode,
+            busyPromptMode, mentions = mentionSource, fileReads = fileReads,
         )
         chat.start()
         try {
@@ -677,10 +700,12 @@ public class WorkspaceSession internal constructor(
     public suspend fun openNewChat(): ChatController {
         val snaps = offline?.snapshots
         tracker.view(null)
+        fileReads.clear(null) // a new session starts without reads (`newSession` clears `sessionFileReads`)
         val chat = ChatController(
             connection, api, null, scope, modes, chatOutbox(),
             snaps?.let { st -> { snap -> st.saveTranscript(offline.connectionId, path, snap) } },
             busyPromptMode, createSession = { startSession().id },
+            mentions = mentionSource, fileReads = fileReads,
         )
         chat.start()
         // As the TUI's `newSession` resets plan mode; a mode another client set is kept.

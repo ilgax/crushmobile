@@ -9,14 +9,16 @@ public class PendingAttachment(
     public val name: String,
     public val mimeType: String,
     public val bytes: ByteArray,
+    /** The file's path in the workspace when it came from an `@` mention (D77); sent as `file_path`, as the TUI does. */
+    public val path: String? = null,
 ) {
     public val isImage: Boolean get() = mimeType.startsWith("image/")
     public val isText: Boolean get() = mimeType.startsWith("text/")
     public val isAudio: Boolean get() = mimeType.startsWith("audio/")
 
-    /** The wire form, as the TUI sends it: the file name as both path and name, the bytes base64 in `content`. */
+    /** The wire form, as the TUI sends it: the file name as both path and name (a mentioned file: its path), the bytes base64 in `content`. */
     public fun toWire(): Attachment = Attachment(
-        filePath = name, fileName = name, mimeType = mimeType, content = Base64.getEncoder().encodeToString(bytes),
+        filePath = path ?: name, fileName = name, mimeType = mimeType, content = Base64.getEncoder().encodeToString(bytes),
     )
 }
 
@@ -58,6 +60,29 @@ public object AttachmentRules {
             "This model takes at most ${model.maxAttachments} attachments"
         else -> null
     }
+
+    /** `common.IsImagePath`: the extensions `.jpg`, `.jpeg` and `.png`, in any case. */
+    public fun isImagePath(path: String): Boolean = path.lowercase().let { p -> IMAGE_EXTENSIONS.any { p.endsWith(it) } }
+
+    /** `common.IsAudioPath`. */
+    public fun isAudioPath(path: String): Boolean = path.lowercase().let { p -> AUDIO_EXTENSIONS.any { p.endsWith(it) } }
+
+    private val IMAGE_EXTENSIONS = listOf(".jpg", ".jpeg", ".png")
+    private val AUDIO_EXTENSIONS = listOf(".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac")
+
+    /**
+     * Why a file picked with `@` is not read (`insertFileCompletion`): only the extension is looked at, and the model must take
+     * images or audio. There is no size cap on this path, unlike the file picker.
+     */
+    public fun mentionMediaRefusal(path: String, model: ModelInfo?): String? = when {
+        isImagePath(path) && model?.vision != true -> "The current model does not support image attachments"
+        isAudioPath(path) && model?.audio != true -> "The current model does not support audio attachments"
+        else -> null
+    }
+
+    /** The warning when an attachment arrives from `@` and the model's limit is used up (`attachmentsLimitReached`), or null. */
+    public fun mentionLimitRefusal(attached: Int, model: ModelInfo?): String? =
+        if (model != null && model.maxAttachments > 0 && attached >= model.maxAttachments) "Maximum attachment reached for this session (${model.maxAttachments})" else null
 
     /** The TUI sends a prompt only with text or with a text attachment (images alone do not start a turn). */
     public fun canSend(prompt: String, attachments: List<PendingAttachment>): Boolean =

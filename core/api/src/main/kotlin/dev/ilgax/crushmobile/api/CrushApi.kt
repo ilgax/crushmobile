@@ -3,6 +3,7 @@ package dev.ilgax.crushmobile.api
 import dev.ilgax.crushmobile.api.model.AgentInfo
 import dev.ilgax.crushmobile.api.model.AgentMessage
 import dev.ilgax.crushmobile.api.model.AgentSession
+import dev.ilgax.crushmobile.api.model.FileTrackerReadRequest
 import dev.ilgax.crushmobile.api.model.AgentSetSessionModelRequest
 import dev.ilgax.crushmobile.api.model.LSPDiagnosticCounts
 import dev.ilgax.crushmobile.api.model.Message
@@ -135,7 +136,10 @@ public enum class Route(public val method: String, public val template: String) 
     READ_SKILL("POST", "/v1/workspaces/{id}/skills/read"),
     MCP_PROMPTS("GET", "/v1/workspaces/{id}/mcp/prompts"),
     MCP_GET_PROMPT("POST", "/v1/workspaces/{id}/mcp/get-prompt"),
-    GIT_BRANCH("GET", "/v1/workspaces/{id}/git/branch");
+    GIT_BRANCH("GET", "/v1/workspaces/{id}/git/branch"),
+    FILETRACKER_FILES("GET", "/v1/workspaces/{id}/sessions/{sid}/filetracker/files"),
+    FILETRACKER_READ("POST", "/v1/workspaces/{id}/filetracker/read"),
+    FILETRACKER_LASTREAD("GET", "/v1/workspaces/{id}/filetracker/lastread");
 
     /** True for `/v1/workspaces/{id}...` (everything except creating a workspace). */
     public val isWorkspaceScoped: Boolean get() = template.startsWith("/v1/workspaces/{id}")
@@ -708,6 +712,24 @@ public class CrushApi(
     public suspend fun gitBranch(workspaceId: String): String =
         call(Route.GIT_BRANCH, mapOf("id" to workspaceId), serializer = dev.ilgax.crushmobile.api.model.GitBranchResponse.serializer()).branch
 
+    // ---- file tracker ---------------------------------------------------
+
+    /** The files [sessionId] has read, as the server's file tracker lists them (`filetracker/files`). */
+    public suspend fun fileTrackerFiles(workspaceId: String, sessionId: String): List<String> =
+        call(Route.FILETRACKER_FILES, mapOf("id" to workspaceId, "sid" to sessionId), serializer = listSer())
+
+    /** Records that [sessionId] read the file at the absolute [path] now (`filetracker/read`); the server refuses an edit of a file read before it changed. */
+    public suspend fun recordFileRead(workspaceId: String, sessionId: String, path: String) {
+        call(Route.FILETRACKER_READ, mapOf("id" to workspaceId), body = json.encodeToString(FileTrackerReadRequest.serializer(), FileTrackerReadRequest(sessionId, path)))
+    }
+
+    /**
+     * When [sessionId] last read the file at the absolute [path] (`filetracker/lastread`), or null when it never did: the
+     * server answers Go's zero time `0001-01-01T00:00:00Z` then, which the TUI tests with `IsZero`.
+     */
+    public suspend fun fileLastRead(workspaceId: String, sessionId: String, path: String): java.time.Instant? =
+        parseGoTime(call(Route.FILETRACKER_LASTREAD, mapOf("id" to workspaceId), query = mapOf("session_id" to sessionId, "path" to path), serializer = String.serializer().nullable))
+
     // ---- permissions & questions ---------------------------------------
 
     /**
@@ -833,6 +855,14 @@ public class CrushApi(
     }
 
     public companion object {
+        /** Go's `time.Time` JSON (RFC 3339 with nanoseconds); the zero time, or null, is "never". */
+        internal fun parseGoTime(s: String?): java.time.Instant? {
+            if (s.isNullOrBlank() || s.startsWith("0001-01-01T00:00:00")) return null
+            return try { java.time.OffsetDateTime.parse(s).toInstant() } catch (e: java.time.format.DateTimeParseException) {
+                throw IOException("Cannot read the time \"$s\"", e)
+            }
+        }
+
         /** `agent.ErrSessionBusy`, the text of the 500 a summarize or undo gets while the session works. */
         public const val SESSION_BUSY: String = "session is currently processing another request"
         internal const val WORKSPACE_NOT_FOUND = "workspace not found"

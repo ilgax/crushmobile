@@ -84,7 +84,7 @@ internal class CrushServerLauncher(
     }
 
     /** Both spellings of the server's command line, one per line, for the /proc scans (stdin keeps them off our own cmdline). */
-    private fun patterns(socket: String) = "server --host unix://$socket\nserver --host unix://${socketPath.trim()}\n".toByteArray()
+    internal fun patterns(socket: String) = "server --host unix://$socket\nserver --host unix://${socketPath.trim()}\n".toByteArray()
 
     /**
      * Stops every live `crush server` of our socket (TERM, then KILL after 5 s) and removes the socket,

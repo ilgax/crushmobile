@@ -25,6 +25,12 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 import dev.ilgax.crushmobile.api.CrushApiException
+import dev.ilgax.crushmobile.domain.mention.DetectContentType
+import dev.ilgax.crushmobile.domain.mention.FileReadLog
+import dev.ilgax.crushmobile.domain.mention.MentionFileSource
+import dev.ilgax.crushmobile.domain.mention.MentionOutcome
+import dev.ilgax.crushmobile.domain.mention.MentionPick
+import dev.ilgax.crushmobile.domain.mention.recordFileReads
 import dev.ilgax.crushmobile.domain.offline.ChatOutbox
 import dev.ilgax.crushmobile.domain.offline.Debouncer
 import dev.ilgax.crushmobile.domain.offline.TranscriptSnapshot
@@ -50,6 +56,10 @@ public class ChatController internal constructor(
      * first send, returns the new session's id. Null for a chat of an existing session.
      */
     private val createSession: (suspend () -> String)? = null,
+    /** Lists and reads the workspace's files for `@` mentions (D77); null when they cannot be reached. */
+    private val mentions: MentionFileSource? = null,
+    /** The files read through mentions, recorded with the file tracker at each send; shared by the chats of the workspace. */
+    private val fileReads: FileReadLog = FileReadLog(),
 ) {
     private val _sessionId = MutableStateFlow(initialSessionId)
 
@@ -253,6 +263,7 @@ public class ChatController internal constructor(
         val keepBusy = pendingId != null || steer
         scope.launch {
             try {
+                recordFileReads(connection, api, fileReads, sessionId, scope)
                 val result = PromptDelivery.deliver(
                     steer, runId, canRefile = box != null,
                     post = { id -> connection.withWorkspace { api.sendPrompt(it, sessionId, id, text, attachments.map { a -> a.toWire() }, hidden) } },
@@ -276,6 +287,36 @@ public class ChatController internal constructor(
     private val creation = kotlinx.coroutines.sync.Mutex()
 
     /**
+     * Picking [path] in the `@` list (`insertFileCompletion`, the part after the text is replaced), for a model [model]. An
+     * image or audio file the model cannot take is refused by extension alone. A session reads a file once: with a session the
+     * server's file tracker says when it last did and the file is skipped when it has not changed since; without one this
+     * chat's own list decides. The read is noted for the next send, then the bytes are read and typed like `http.DetectContentType`
+     * does; a directory or a failed read attaches nothing, quietly. The file is not size-limited here, as in the TUI.
+     */
+    public suspend fun mention(path: String, model: ModelInfo?, attachmentId: Long): MentionOutcome {
+        AttachmentRules.mentionMediaRefusal(path, model)?.let { return MentionOutcome.Warn(it) }
+        val source = mentions ?: return MentionOutcome.None
+        val abs = MentionPick.absolute(connection.path, path)
+        val sessionId = sid
+        if (sessionId != null) {
+            val last = try {
+                connection.withWorkspace { api.fileLastRead(it, sessionId, abs) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null // the TUI reads a failed call as "never read"
+            }
+            if (last != null) {
+                val modified = try { source.modTime(path) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                if (modified != null && !modified.isAfter(last)) return MentionOutcome.None
+            }
+        } else if (fileReads.contains(null, abs)) return MentionOutcome.None
+        fileReads.add(sessionId, abs)
+        val bytes = try { source.read(path) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: return MentionOutcome.None
+        return MentionOutcome.Attach(PendingAttachment(attachmentId, MentionPick.baseName(path), DetectContentType.of(bytes), bytes, path))
+    }
+
+    /**
      * The TUI's `ensureSession` + send: makes the session on the first prompt (the server then titles it from that
      * prompt), then sends. When the session cannot be made the error shows and the text goes back to the composer.
      */
@@ -286,6 +327,7 @@ public class ChatController internal constructor(
                     val id = createSession?.invoke() ?: throw IOException("This chat has no session")
                     _state.update { it.copy(sessionId = id, loaded = true, error = null, outbox = outbox?.items(id).orEmpty()) }
                     _sessionId.value = id
+                    fileReads.bind(id)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

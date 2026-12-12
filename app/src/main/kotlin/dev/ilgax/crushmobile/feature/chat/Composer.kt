@@ -84,6 +84,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.PopupProperties
 import dev.ilgax.crushmobile.domain.chat.AttachmentRules
 import dev.ilgax.crushmobile.domain.chat.PendingAttachment
+import dev.ilgax.crushmobile.domain.mention.BoxText
+import dev.ilgax.crushmobile.domain.mention.MentionOutcome
+import dev.ilgax.crushmobile.domain.mention.MentionSpan
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -107,12 +112,16 @@ internal fun Composer(
     defaultMode: dev.ilgax.crushmobile.domain.workspace.ModeAction,
     onSetDefaultMode: (dev.ilgax.crushmobile.domain.workspace.ModeAction) -> Unit,
     slash: SlashHost,
+    /** The `@` file mention (D77); null where the workspace's files cannot be reached. */
+    mentions: MentionHost? = null,
     drafts: dev.ilgax.crushmobile.domain.offline.SessionDrafts? = null,
     /** The prompt of a first send whose session could not be made: put back into the box, then [onUnsentTaken]. */
     unsent: dev.ilgax.crushmobile.domain.chat.UnsentPrompt? = null, onUnsentTaken: () -> Unit = {},
     pills: @Composable () -> Unit = {},
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
+    var box by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    val text = box.text
+    var mention by remember { mutableStateOf<MentionState?>(null) }
     var sheet by rememberSaveable { mutableStateOf<ComposerSheet?>(null) }
     val attachments = remember { mutableStateListOf<PendingAttachment>() }
     var menu by remember { mutableStateOf(false) }
@@ -122,6 +131,22 @@ internal fun Composer(
     val haptics = rememberHaptics()
     val todoLabel = todoPillLabel(state.todos)
     val queued = state.queue.shown
+
+    /** Every change of the box goes through here: the `@` popup opens on a typed `@` and follows the word under the cursor (D77). */
+    fun commit(new: TextFieldValue) {
+        val old = box
+        box = new
+        val open = mention
+        if (open == null) {
+            if (mentions != null && enabled) {
+                MentionSpan.typedAt(BoxText(old.text, old.selection.end), BoxText(new.text, new.selection.end))?.let { mention = MentionState(it, "", null, (mention?.id ?: 0) + 1) }
+            }
+        } else when (val s = MentionSpan.sync(BoxText(new.text, new.selection.end), open.start)) {
+            MentionSpan.Sync.Close -> mention = null
+            is MentionSpan.Sync.Query -> if (s.query != open.query) mention = open.copy(query = s.query)
+        }
+    }
+    fun setText(t: String) = commit(TextFieldValue(t, TextRange(t.length)))
 
     fun add(a: PendingAttachment, tooBigMessage: String? = null) {
         val why = AttachmentRules.refusal(a, attachments, state.model)
@@ -142,16 +167,16 @@ internal fun Composer(
     var restored by remember { mutableStateOf(drafts == null) }
     LaunchedEffect(drafts) {
         val d = drafts?.load()
-        if (d != null && text.isEmpty() && attachments.isEmpty()) {
-            text = d.text
-            d.attachments.forEach { attachments += PendingAttachment(++nextId, it.name, it.mimeType, it.bytes) }
+        if (d != null && box.text.isEmpty() && attachments.isEmpty()) {
+            setText(d.text)
+            d.attachments.forEach { attachments += PendingAttachment(++nextId, it.name, it.mimeType, it.bytes, it.path) }
         }
         restored = true
     }
     LaunchedEffect(unsent) {
         unsent?.let { u ->
-            text = if (text.isEmpty()) u.text else u.text + "\n" + text
-            u.attachments.forEach { attachments += PendingAttachment(++nextId, it.name, it.mimeType, it.bytes) }
+            setText(if (box.text.isEmpty()) u.text else u.text + "\n" + box.text)
+            u.attachments.forEach { attachments += PendingAttachment(++nextId, it.name, it.mimeType, it.bytes, it.path) }
             onUnsentTaken()
         }
     }
@@ -197,7 +222,7 @@ internal fun Composer(
     }
     var customArgs by remember { mutableStateOf<dev.ilgax.crushmobile.domain.chat.CustomCommand?>(null) }
     fun runSlash(c: dev.ilgax.crushmobile.domain.chat.SlashCommand) {
-        text = ""
+        setText("")
         when (c) {
             is dev.ilgax.crushmobile.domain.chat.SlashCommand.Builtin -> slash.run(c.kind)
             is dev.ilgax.crushmobile.domain.chat.SlashCommand.Skill -> scope.launch {
@@ -210,6 +235,23 @@ internal fun Composer(
         }
     }
 
+    /** Picking a file in the `@` list: its path replaces the `@word`, then the file is attached unless the TUI would not (`insertFileCompletion`). */
+    fun pickMention(path: String) {
+        val m = mention ?: return
+        val inserted = MentionSpan.insert(text, m.start, path)
+        mention = null
+        if (inserted == null) return
+        box = TextFieldValue(inserted.text, TextRange(inserted.cursor))
+        val id = ++nextId
+        scope.launch {
+            when (val r = mentions!!.pick(path, state.model, id)) {
+                MentionOutcome.None -> {}
+                is MentionOutcome.Warn -> onWarn(r.message)
+                is MentionOutcome.Attach -> AttachmentRules.mentionLimitRefusal(attachments.size, state.model)?.let(onWarn) ?: run { attachments += r.attachment }
+            }
+        }
+    }
+
     fun send() {
         val t = text.trim()
         if (!AttachmentRules.canSend(t, attachments)) {
@@ -217,7 +259,7 @@ internal fun Composer(
             return
         }
         onSend(t, attachments.toList())
-        text = ""
+        setText("")
         attachments.clear()
         drafts?.clear()
     }
@@ -232,6 +274,7 @@ internal fun Composer(
         state.compaction?.let { CompactionPill(it) }
         pills()
         if (attachments.isNotEmpty()) AttachmentChips(attachments, onRemove = { attachments.remove(it) })
+        mention?.takeIf { mentions != null }?.let { m -> MentionPopup(mentions!!, m, onFiles = { files -> mention = mention?.takeIf { it.id == m.id }?.copy(files = files) }, onWarn = onWarn, onPick = ::pickMention) }
         if (slashQuery != null) SlashList(commands?.let { dev.ilgax.crushmobile.domain.chat.SlashCatalog.filter(it, slashQuery) }, grouped = slashQuery.isEmpty(), onPick = ::runSlash)
         Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ModeChip(modes, defaultMode, onMode, onSetDefaultMode)
@@ -247,16 +290,16 @@ internal fun Composer(
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                text,
+                box,
                 { new ->
                     // A paste that is long enough becomes a paste_N.txt attachment, with the TUI's thresholds (D53).
-                    val ins = new.length - text.length
-                    val pasted = if (ins >= 20) insertedText(text, new) else null
+                    val ins = new.text.length - text.length
+                    val pasted = if (ins >= 20) insertedText(text, new.text) else null
                     if (pasted != null && AttachmentRules.pasteBecomesFile(pasted)) {
                         val bytes = pasted.replace("\r\n", "\n").toByteArray(Charsets.UTF_8)
                         if (bytes.size > AttachmentRules.MAX_BYTES) onWarn("Paste is too big (>5mb)")
                         else add(PendingAttachment(++nextId, AttachmentRules.nextPasteName(attachments.map { it.name }, "txt"), "text/plain; charset=utf-8", bytes))
-                    } else text = new
+                    } else commit(new)
                 },
                 Modifier.weight(1f).contentReceiver(object : ReceiveContentListener {
                     override fun onReceive(transferableContent: TransferableContent): TransferableContent? {
@@ -345,7 +388,7 @@ internal fun Composer(
     when (sheet) {
         ComposerSheet.Queue -> QueueSheet(state.queue.items, onClear = { onClearQueue(); sheet = null }, onDismiss = { sheet = null })
         ComposerSheet.Todos -> TodosSheet(state.todos, onDismiss = { sheet = null })
-        ComposerSheet.History -> HistorySheet(loadHistory, onPick = { text = it; sheet = null }, onDismiss = { sheet = null })
+        ComposerSheet.History -> HistorySheet(loadHistory, onPick = { setText(it); sheet = null }, onDismiss = { sheet = null })
         null -> {}
     }
 }

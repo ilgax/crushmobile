@@ -1,0 +1,4382 @@
+{
+ "paths": [
+  "README.md",
+  "main.go",
+  "cmd/main.go",
+  "cmd/crush/main.go",
+  "cmd/golden/main.go",
+  "internal/ui/ui.go",
+  "internal/ui/model/ui.go",
+  "internal/ui/model/Ui_test.go",
+  "internal/ui/completions/completions.go",
+  "internal/ui/completions/item.go",
+  "internal/fsext/ls.go",
+  "internal/fsext/fileutil.go",
+  "internal/config/config.go",
+  "internal/config/load.go",
+  "internal/config/Config_test.go",
+  "docs/DESIGN.md",
+  "docs/guide/intro.md",
+  "docs/guide/README.md",
+  "src/Main.kt",
+  "src/main/kotlin/App.kt",
+  "src/main/kotlin/MainActivity.kt",
+  "src/test/kotlin/MainTest.kt",
+  ".gitignore",
+  ".github/workflows/ci.yml",
+  ".github/ISSUE_TEMPLATE/bug-report.md",
+  "Makefile",
+  "go.mod",
+  "go.sum",
+  "package.json",
+  "web/src/index.tsx",
+  "web/src/components/Button.tsx",
+  "web/src/components/buttonGroup.tsx",
+  "web/src/styles/main.css",
+  "scripts/build.sh",
+  "scripts/release-notes.sh",
+  "data/users_2024.csv",
+  "data/Users.CSV",
+  "assets/logo_dark.png",
+  "assets/logo-light.PNG",
+  "assets/icon.jpg",
+  "notes/日本語.txt",
+  "notes/über.txt",
+  "notes/café menu.md",
+  "a",
+  "a.b",
+  "a/b",
+  "ab/c",
+  "x/y/z/w",
+  "tmp/test",
+  "test",
+  "test/test",
+  "tests/unit/test_util.py",
+  "tests/unit/util_test.py",
+  "Test.java",
+  "src/Test/Foo.java",
+  "FooBar.go",
+  "foo_bar.go",
+  "foo-bar.go",
+  "foo.bar.go",
+  "foobar.go",
+  "fooBar.go",
+  "bar/foo.go",
+  "foo/bar.go",
+  "x.test.js",
+  "x.js",
+  "index.js",
+  "index.html",
+  "lib/index.js"
+ ],
+ "results": [
+  {
+   "query": "main",
+   "fuzzy": [
+    {
+     "path": "main.go",
+     "score": 72
+    },
+    {
+     "path": "cmd/main.go",
+     "score": 63
+    },
+    {
+     "path": "src/Main.kt",
+     "score": 63
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": 57
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": 56
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 52
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": 51
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 47
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 43
+    }
+   ],
+   "ranked": [
+    "main.go",
+    "cmd/main.go",
+    "src/Main.kt",
+    "cmd/crush/main.go",
+    "cmd/golden/main.go",
+    "web/src/styles/main.css",
+    "src/test/kotlin/MainTest.kt",
+    "src/main/kotlin/MainActivity.kt",
+    "src/main/kotlin/App.kt"
+   ]
+  },
+  {
+   "query": "Main",
+   "fuzzy": [
+    {
+     "path": "main.go",
+     "score": 72
+    },
+    {
+     "path": "cmd/main.go",
+     "score": 63
+    },
+    {
+     "path": "src/Main.kt",
+     "score": 63
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": 57
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": 56
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 52
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": 51
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 47
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 43
+    }
+   ],
+   "ranked": [
+    "main.go",
+    "cmd/main.go",
+    "src/Main.kt",
+    "cmd/crush/main.go",
+    "cmd/golden/main.go",
+    "web/src/styles/main.css",
+    "src/test/kotlin/MainTest.kt",
+    "src/main/kotlin/MainActivity.kt",
+    "src/main/kotlin/App.kt"
+   ]
+  },
+  {
+   "query": "MAIN",
+   "fuzzy": [
+    {
+     "path": "main.go",
+     "score": 72
+    },
+    {
+     "path": "cmd/main.go",
+     "score": 63
+    },
+    {
+     "path": "src/Main.kt",
+     "score": 63
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": 57
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": 56
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 52
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": 51
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 47
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 43
+    }
+   ],
+   "ranked": [
+    "main.go",
+    "cmd/main.go",
+    "src/Main.kt",
+    "cmd/crush/main.go",
+    "cmd/golden/main.go",
+    "web/src/styles/main.css",
+    "src/test/kotlin/MainTest.kt",
+    "src/main/kotlin/MainActivity.kt",
+    "src/main/kotlin/App.kt"
+   ]
+  },
+  {
+   "query": "readme",
+   "fuzzy": [
+    {
+     "path": "README.md",
+     "score": 612
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": 596
+    }
+   ],
+   "ranked": [
+    "README.md",
+    "docs/guide/README.md"
+   ]
+  },
+  {
+   "query": "README",
+   "fuzzy": [
+    {
+     "path": "README.md",
+     "score": 612
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": 596
+    }
+   ],
+   "ranked": [
+    "README.md",
+    "docs/guide/README.md"
+   ]
+  },
+  {
+   "query": "src/ma",
+   "fuzzy": [
+    {
+     "path": "src/Main.kt",
+     "score": 630
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 619
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 610
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 209
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": 208
+    }
+   ],
+   "ranked": [
+    "src/Main.kt",
+    "src/main/kotlin/App.kt",
+    "src/main/kotlin/MainActivity.kt",
+    "src/test/kotlin/MainTest.kt",
+    "web/src/styles/main.css"
+   ]
+  },
+  {
+   "query": "gt",
+   "fuzzy": [
+    {
+     "path": ".gitignore",
+     "score": 7
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": 1
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -7
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -7
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -12
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -23
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -34
+    }
+   ],
+   "ranked": [
+    ".gitignore",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    ".github/workflows/ci.yml",
+    "web/src/components/buttonGroup.tsx",
+    "docs/guide/intro.md",
+    "internal/config/Config_test.go",
+    "assets/logo-light.PNG"
+   ]
+  },
+  {
+   "query": "util",
+   "fuzzy": [
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": 28
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": 11
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": -9
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -24
+    }
+   ],
+   "ranked": [
+    "tests/unit/util_test.py",
+    "internal/fsext/fileutil.go",
+    "tests/unit/test_util.py",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "t",
+   "fuzzy": [
+    {
+     "path": "test",
+     "score": 7
+    },
+    {
+     "path": "Test.java",
+     "score": 2
+    },
+    {
+     "path": "x.test.js",
+     "score": 2
+    },
+    {
+     "path": "tmp/test",
+     "score": -2
+    },
+    {
+     "path": "test/test",
+     "score": -3
+    },
+    {
+     "path": "notes/über.txt",
+     "score": -9
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -11
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": -11
+    },
+    {
+     "path": "notes/日本語.txt",
+     "score": -13
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": -17
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": -17
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": -21
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -22
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": -23
+    },
+    {
+     "path": "data/Users.CSV",
+     "score": -23
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -24
+    },
+    {
+     "path": ".gitignore",
+     "score": -24
+    },
+    {
+     "path": "index.html",
+     "score": -24
+    },
+    {
+     "path": "src/Main.kt",
+     "score": -25
+    },
+    {
+     "path": "internal/ui/ui.go",
+     "score": -26
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -28
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": -28
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": -28
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -29
+    },
+    {
+     "path": "assets/icon.jpg",
+     "score": -29
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -30
+    },
+    {
+     "path": "scripts/build.sh",
+     "score": -30
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -32
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -32
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -33
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -34
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -34
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -35
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -35
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": -36
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -37
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -38
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -38
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -40
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -45
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -47
+    }
+   ],
+   "ranked": [
+    "test",
+    "Test.java",
+    "tmp/test",
+    "test/test",
+    "tests/unit/test_util.py",
+    "x.test.js",
+    "notes/über.txt",
+    "web/src/index.tsx",
+    "src/Test/Foo.java",
+    "notes/日本語.txt",
+    "tests/unit/util_test.py",
+    "src/test/kotlin/MainTest.kt",
+    "internal/ui/model/Ui_test.go",
+    "web/src/components/Button.tsx",
+    "data/Users.CSV",
+    "internal/config/Config_test.go",
+    ".gitignore",
+    "index.html",
+    "src/Main.kt",
+    "internal/ui/ui.go",
+    "web/src/components/buttonGroup.tsx",
+    "data/users_2024.csv",
+    "notes/café menu.md",
+    "internal/fsext/ls.go",
+    "assets/icon.jpg",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "scripts/build.sh",
+    "internal/ui/model/ui.go",
+    "internal/config/load.go",
+    "docs/guide/intro.md",
+    "internal/config/config.go",
+    "assets/logo_dark.png",
+    "internal/fsext/fileutil.go",
+    "assets/logo-light.PNG",
+    "src/main/kotlin/App.kt",
+    "web/src/styles/main.css",
+    ".github/workflows/ci.yml",
+    "scripts/release-notes.sh",
+    "internal/ui/completions/item.go",
+    "src/main/kotlin/MainActivity.kt",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "go",
+   "fuzzy": [
+    {
+     "path": "go.mod",
+     "score": 11
+    },
+    {
+     "path": "go.sum",
+     "score": 11
+    },
+    {
+     "path": ".gitignore",
+     "score": 7
+    },
+    {
+     "path": "main.go",
+     "score": 5
+    },
+    {
+     "path": "FooBar.go",
+     "score": 3
+    },
+    {
+     "path": "foobar.go",
+     "score": 3
+    },
+    {
+     "path": "fooBar.go",
+     "score": 3
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 2
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 2
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 2
+    },
+    {
+     "path": "bar/foo.go",
+     "score": 2
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 2
+    },
+    {
+     "path": "cmd/main.go",
+     "score": 1
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": -5
+    },
+    {
+     "path": "internal/ui/ui.go",
+     "score": -5
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -6
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -7
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -8
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -11
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -12
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -14
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -16
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -19
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -19
+    },
+    {
+     "path": "package.json",
+     "score": -25
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -26
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -27
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -28
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -29
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -36
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -38
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -43
+    }
+   ],
+   "ranked": [
+    "go.mod",
+    "go.sum",
+    ".gitignore",
+    "main.go",
+    "FooBar.go",
+    "foobar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "bar/foo.go",
+    "foo/bar.go",
+    "cmd/main.go",
+    "cmd/crush/main.go",
+    "internal/ui/ui.go",
+    "cmd/golden/main.go",
+    ".github/workflows/ci.yml",
+    "internal/fsext/ls.go",
+    "internal/ui/model/ui.go",
+    "docs/guide/intro.md",
+    "internal/fsext/fileutil.go",
+    "internal/ui/model/Ui_test.go",
+    "internal/ui/completions/item.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "package.json",
+    "internal/ui/completions/completions.go",
+    "web/src/components/buttonGroup.tsx",
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "internal/config/load.go",
+    "internal/config/config.go",
+    "internal/config/Config_test.go"
+   ]
+  },
+  {
+   "query": "a",
+   "fuzzy": [
+    {
+     "path": "a",
+     "score": 10
+    },
+    {
+     "path": "a.b",
+     "score": 8
+    },
+    {
+     "path": "a/b",
+     "score": 8
+    },
+    {
+     "path": "ab/c",
+     "score": 7
+    },
+    {
+     "path": "assets/icon.jpg",
+     "score": -4
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -9
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -10
+    },
+    {
+     "path": "main.go",
+     "score": -11
+    },
+    {
+     "path": "Makefile",
+     "score": -12
+    },
+    {
+     "path": "bar/foo.go",
+     "score": -14
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": -16
+    },
+    {
+     "path": "package.json",
+     "score": -16
+    },
+    {
+     "path": "README.md",
+     "score": -18
+    },
+    {
+     "path": "data/Users.CSV",
+     "score": -18
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": -23
+    },
+    {
+     "path": "Test.java",
+     "score": -23
+    },
+    {
+     "path": "FooBar.go",
+     "score": -23
+    },
+    {
+     "path": "foobar.go",
+     "score": -23
+    },
+    {
+     "path": "fooBar.go",
+     "score": -23
+    },
+    {
+     "path": "foo_bar.go",
+     "score": -24
+    },
+    {
+     "path": "foo-bar.go",
+     "score": -24
+    },
+    {
+     "path": "foo.bar.go",
+     "score": -24
+    },
+    {
+     "path": "foo/bar.go",
+     "score": -24
+    },
+    {
+     "path": "cmd/main.go",
+     "score": -25
+    },
+    {
+     "path": "src/Main.kt",
+     "score": -25
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -25
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": -31
+    },
+    {
+     "path": "internal/ui/ui.go",
+     "score": -31
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": -31
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -32
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": -33
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -34
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -34
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -37
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -37
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -37
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -38
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -39
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -40
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": -41
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -42
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -44
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -45
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -50
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -52
+    }
+   ],
+   "ranked": [
+    "a",
+    "a.b",
+    "src/main/kotlin/App.kt",
+    "a/b",
+    "ab/c",
+    "assets/icon.jpg",
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "main.go",
+    "Makefile",
+    "bar/foo.go",
+    "package.json",
+    "README.md",
+    "data/Users.CSV",
+    "data/users_2024.csv",
+    "Test.java",
+    "FooBar.go",
+    "foobar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go",
+    "cmd/main.go",
+    "src/Main.kt",
+    "src/main/kotlin/MainActivity.kt",
+    "cmd/crush/main.go",
+    "internal/ui/ui.go",
+    "src/Test/Foo.java",
+    "cmd/golden/main.go",
+    "notes/café menu.md",
+    "internal/fsext/ls.go",
+    "docs/guide/README.md",
+    "internal/ui/model/ui.go",
+    "internal/config/load.go",
+    "web/src/styles/main.css",
+    "scripts/release-notes.sh",
+    "internal/config/config.go",
+    "internal/fsext/fileutil.go",
+    "src/test/kotlin/MainTest.kt",
+    "internal/ui/model/Ui_test.go",
+    "internal/config/Config_test.go",
+    "internal/ui/completions/item.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "ab",
+   "fuzzy": [
+    {
+     "path": "a.b",
+     "score": 29
+    },
+    {
+     "path": "a/b",
+     "score": 29
+    },
+    {
+     "path": "ab/c",
+     "score": 13
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -29
+    }
+   ],
+   "ranked": [
+    "ab/c",
+    "a.b",
+    "a/b",
+    ".github/ISSUE_TEMPLATE/bug-report.md"
+   ]
+  },
+  {
+   "query": "b",
+   "fuzzy": [
+    {
+     "path": "a.b",
+     "score": 8
+    },
+    {
+     "path": "a/b",
+     "score": 8
+    },
+    {
+     "path": "bar/foo.go",
+     "score": 1
+    },
+    {
+     "path": "FooBar.go",
+     "score": -3
+    },
+    {
+     "path": "fooBar.go",
+     "score": -3
+    },
+    {
+     "path": "foo_bar.go",
+     "score": -4
+    },
+    {
+     "path": "foo-bar.go",
+     "score": -4
+    },
+    {
+     "path": "foo.bar.go",
+     "score": -4
+    },
+    {
+     "path": "foo/bar.go",
+     "score": -4
+    },
+    {
+     "path": "ab/c",
+     "score": -8
+    },
+    {
+     "path": "scripts/build.sh",
+     "score": -10
+    },
+    {
+     "path": "lib/index.js",
+     "score": -21
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": -23
+    },
+    {
+     "path": "foobar.go",
+     "score": -23
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -26
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -28
+    },
+    {
+     "path": "notes/über.txt",
+     "score": -29
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -30
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -32
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -38
+    }
+   ],
+   "ranked": [
+    "a/b",
+    "foo/bar.go",
+    "scripts/build.sh",
+    "web/src/components/Button.tsx",
+    "web/src/components/buttonGroup.tsx",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "a.b",
+    "bar/foo.go",
+    "FooBar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "ab/c",
+    "lib/index.js",
+    "foobar.go",
+    "web/src/index.tsx",
+    "notes/über.txt",
+    "web/src/styles/main.css",
+    ".github/workflows/ci.yml"
+   ]
+  },
+  {
+   "query": "cmd",
+   "fuzzy": [
+    {
+     "path": "cmd/main.go",
+     "score": 22
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": 16
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": 15
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": 9
+    },
+    {
+     "path": "docs/DESIGN.md",
+     "score": 4
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -1
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -2
+    }
+   ],
+   "ranked": [
+    "cmd/main.go",
+    "cmd/crush/main.go",
+    "cmd/golden/main.go",
+    "notes/café menu.md",
+    "docs/DESIGN.md",
+    "docs/guide/intro.md",
+    "docs/guide/README.md"
+   ]
+  },
+  {
+   "query": "internal",
+   "fuzzy": [
+    {
+     "path": "internal/ui/ui.go",
+     "score": 5466
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": 5463
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": 5460
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": 5460
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": 5458
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": 5457
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": 5455
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": 5453
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": 5452
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": 5445
+    }
+   ],
+   "ranked": [
+    "internal/ui/ui.go",
+    "internal/fsext/ls.go",
+    "internal/ui/model/ui.go",
+    "internal/config/load.go",
+    "internal/config/config.go",
+    "internal/fsext/fileutil.go",
+    "internal/ui/model/Ui_test.go",
+    "internal/config/Config_test.go",
+    "internal/ui/completions/item.go",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "x",
+   "fuzzy": [
+    {
+     "path": "x.js",
+     "score": 7
+    },
+    {
+     "path": "x/y/z/w",
+     "score": 4
+    },
+    {
+     "path": "x.test.js",
+     "score": 2
+    },
+    {
+     "path": "index.js",
+     "score": -22
+    },
+    {
+     "path": "index.html",
+     "score": -24
+    },
+    {
+     "path": "lib/index.js",
+     "score": -26
+    },
+    {
+     "path": "notes/über.txt",
+     "score": -29
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -31
+    },
+    {
+     "path": "notes/日本語.txt",
+     "score": -33
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -34
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -40
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": -43
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -48
+    }
+   ],
+   "ranked": [
+    "x.js",
+    "x.test.js",
+    "x/y/z/w",
+    "index.js",
+    "index.html",
+    "lib/index.js",
+    "notes/über.txt",
+    "web/src/index.tsx",
+    "notes/日本語.txt",
+    "internal/fsext/ls.go",
+    "internal/fsext/fileutil.go",
+    "web/src/components/Button.tsx",
+    "web/src/components/buttonGroup.tsx"
+   ]
+  },
+  {
+   "query": "é",
+   "fuzzy": [
+    {
+     "path": "notes/café menu.md",
+     "score": -33
+    }
+   ],
+   "ranked": [
+    "notes/café menu.md"
+   ]
+  },
+  {
+   "query": "ü",
+   "fuzzy": [
+    {
+     "path": "notes/über.txt",
+     "score": -9
+    }
+   ],
+   "ranked": [
+    "notes/über.txt"
+   ]
+  },
+  {
+   "query": "über",
+   "fuzzy": [
+    {
+     "path": "notes/über.txt",
+     "score": 59
+    }
+   ],
+   "ranked": [
+    "notes/über.txt"
+   ]
+  },
+  {
+   "query": "日本",
+   "fuzzy": [
+    {
+     "path": "notes/日本語.txt",
+     "score": -7
+    }
+   ],
+   "ranked": [
+    "notes/日本語.txt"
+   ]
+  },
+  {
+   "query": "test",
+   "fuzzy": [
+    {
+     "path": "test",
+     "score": 75
+    },
+    {
+     "path": "test/test",
+     "score": 70
+    },
+    {
+     "path": "Test.java",
+     "score": 70
+    },
+    {
+     "path": "x.test.js",
+     "score": 70
+    },
+    {
+     "path": "tmp/test",
+     "score": 66
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": 57
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": 56
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": 56
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 47
+    },
+    {
+     "path": "notes/über.txt",
+     "score": 19
+    },
+    {
+     "path": "notes/日本語.txt",
+     "score": 15
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -14
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -16
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -21
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -27
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -32
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -35
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -39
+    }
+   ],
+   "ranked": [
+    "test",
+    "test/test",
+    "Test.java",
+    "tmp/test",
+    "tests/unit/test_util.py",
+    "src/Test/Foo.java",
+    "src/test/kotlin/MainTest.kt",
+    "x.test.js",
+    "tests/unit/util_test.py",
+    "notes/über.txt",
+    "notes/日本語.txt",
+    "internal/ui/model/Ui_test.go",
+    "internal/config/Config_test.go",
+    "internal/fsext/ls.go",
+    "internal/fsext/fileutil.go",
+    "internal/ui/completions/item.go",
+    "scripts/release-notes.sh",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "foo.go",
+   "fuzzy": [
+    {
+     "path": "bar/foo.go",
+     "score": 626
+    },
+    {
+     "path": "FooBar.go",
+     "score": 227
+    },
+    {
+     "path": "foobar.go",
+     "score": 227
+    },
+    {
+     "path": "fooBar.go",
+     "score": 227
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 226
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 226
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 226
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 226
+    }
+   ],
+   "ranked": [
+    "bar/foo.go",
+    "FooBar.go",
+    "foobar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go"
+   ]
+  },
+  {
+   "query": "foo",
+   "fuzzy": [
+    {
+     "path": "FooBar.go",
+     "score": 24
+    },
+    {
+     "path": "foobar.go",
+     "score": 24
+    },
+    {
+     "path": "fooBar.go",
+     "score": 24
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 23
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 23
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 23
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 23
+    },
+    {
+     "path": "bar/foo.go",
+     "score": 18
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": 11
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -35
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -37
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -42
+    }
+   ],
+   "ranked": [
+    "bar/foo.go",
+    "src/Test/Foo.java",
+    "FooBar.go",
+    "foobar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go",
+    "internal/config/load.go",
+    "internal/config/config.go",
+    "internal/config/Config_test.go"
+   ]
+  },
+  {
+   "query": "bar",
+   "fuzzy": [
+    {
+     "path": "bar/foo.go",
+     "score": 23
+    },
+    {
+     "path": "FooBar.go",
+     "score": 19
+    },
+    {
+     "path": "fooBar.go",
+     "score": 19
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 18
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 18
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 18
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 18
+    },
+    {
+     "path": "foobar.go",
+     "score": -1
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -28
+    }
+   ],
+   "ranked": [
+    "foo/bar.go",
+    "bar/foo.go",
+    "FooBar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foobar.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md"
+   ]
+  },
+  {
+   "query": "foobar",
+   "fuzzy": [
+    {
+     "path": "FooBar.go",
+     "score": 632
+    },
+    {
+     "path": "fooBar.go",
+     "score": 632
+    },
+    {
+     "path": "foobar.go",
+     "score": 612
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 226
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 226
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 226
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 226
+    }
+   ],
+   "ranked": [
+    "FooBar.go",
+    "fooBar.go",
+    "foobar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go"
+   ]
+  },
+  {
+   "query": "config",
+   "fuzzy": [
+    {
+     "path": "internal/config/load.go",
+     "score": 593
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": 591
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": 586
+    }
+   ],
+   "ranked": [
+    "internal/config/config.go",
+    "internal/config/Config_test.go",
+    "internal/config/load.go"
+   ]
+  },
+  {
+   "query": ".gitignore",
+   "fuzzy": [
+    {
+     "path": ".gitignore",
+     "score": 49235
+    }
+   ],
+   "ranked": [
+    ".gitignore"
+   ]
+  },
+  {
+   "query": "git",
+   "fuzzy": [
+    {
+     "path": ".gitignore",
+     "score": 28
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": 14
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": 9
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": 7
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -22
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -33
+    }
+   ],
+   "ranked": [
+    ".gitignore",
+    ".github/workflows/ci.yml",
+    "docs/guide/intro.md",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "internal/config/Config_test.go",
+    "assets/logo-light.PNG"
+   ]
+  },
+  {
+   "query": "SRC",
+   "fuzzy": [
+    {
+     "path": "src/Main.kt",
+     "score": 22
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": 16
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 11
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": 11
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": 10
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 6
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": 4
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 2
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -1
+    },
+    {
+     "path": "data/Users.CSV",
+     "score": -6
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": -11
+    }
+   ],
+   "ranked": [
+    "src/Main.kt",
+    "src/Test/Foo.java",
+    "src/main/kotlin/App.kt",
+    "web/src/index.tsx",
+    "web/src/styles/main.css",
+    "src/test/kotlin/MainTest.kt",
+    "web/src/components/Button.tsx",
+    "src/main/kotlin/MainActivity.kt",
+    "web/src/components/buttonGroup.tsx",
+    "data/Users.CSV",
+    "data/users_2024.csv"
+   ]
+  },
+  {
+   "query": "mc",
+   "fuzzy": [
+    {
+     "path": "web/src/styles/main.css",
+     "score": 4
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": 0
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -24
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -31
+    }
+   ],
+   "ranked": [
+    "web/src/styles/main.css",
+    "cmd/crush/main.go",
+    "src/main/kotlin/MainActivity.kt",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "ui.go",
+   "fuzzy": [
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": 79
+    },
+    {
+     "path": "internal/ui/ui.go",
+     "score": 78
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": 72
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": 67
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": 57
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": 13
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": 4
+    }
+   ],
+   "ranked": [
+    "internal/ui/ui.go",
+    "internal/ui/model/ui.go",
+    "internal/ui/completions/item.go",
+    "internal/ui/model/Ui_test.go",
+    "internal/ui/completions/completions.go",
+    "cmd/crush/main.go",
+    "internal/fsext/fileutil.go"
+   ]
+  },
+  {
+   "query": "ui",
+   "fuzzy": [
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -4
+    },
+    {
+     "path": "internal/ui/ui.go",
+     "score": -5
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -11
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -12
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -16
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": -16
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": -16
+    },
+    {
+     "path": "scripts/build.sh",
+     "score": -24
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -26
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -28
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -29
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": -30
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -37
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -39
+    }
+   ],
+   "ranked": [
+    "internal/ui/ui.go",
+    "internal/ui/model/ui.go",
+    "internal/ui/model/Ui_test.go",
+    "internal/ui/completions/item.go",
+    "internal/ui/completions/completions.go",
+    "docs/guide/intro.md",
+    "tests/unit/test_util.py",
+    "tests/unit/util_test.py",
+    "scripts/build.sh",
+    "docs/guide/README.md",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "cmd/crush/main.go",
+    ".github/workflows/ci.yml",
+    "internal/fsext/fileutil.go"
+   ]
+  },
+  {
+   "query": "md",
+   "fuzzy": [
+    {
+     "path": "README.md",
+     "score": 3
+    },
+    {
+     "path": "go.mod",
+     "score": 1
+    },
+    {
+     "path": "docs/DESIGN.md",
+     "score": -2
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -7
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -8
+    },
+    {
+     "path": "cmd/main.go",
+     "score": -9
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": -12
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": -15
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -16
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -16
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -21
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -24
+    }
+   ],
+   "ranked": [
+    "README.md",
+    "go.mod",
+    "docs/DESIGN.md",
+    "docs/guide/intro.md",
+    "docs/guide/README.md",
+    "cmd/main.go",
+    "notes/café menu.md",
+    "cmd/crush/main.go",
+    "cmd/golden/main.go",
+    "internal/ui/model/ui.go",
+    "internal/ui/model/Ui_test.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md"
+   ]
+  },
+  {
+   "query": "docs",
+   "fuzzy": [
+    {
+     "path": "docs/DESIGN.md",
+     "score": 65
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": 60
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": 59
+    }
+   ],
+   "ranked": [
+    "docs/DESIGN.md",
+    "docs/guide/intro.md",
+    "docs/guide/README.md"
+   ]
+  },
+  {
+   "query": "d",
+   "fuzzy": [
+    {
+     "path": "data/Users.CSV",
+     "score": -3
+    },
+    {
+     "path": "docs/DESIGN.md",
+     "score": -8
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -8
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": -8
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -9
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -14
+    },
+    {
+     "path": "index.js",
+     "score": -17
+    },
+    {
+     "path": "index.html",
+     "score": -19
+    },
+    {
+     "path": "cmd/main.go",
+     "score": -20
+    },
+    {
+     "path": "go.mod",
+     "score": -20
+    },
+    {
+     "path": "README.md",
+     "score": -23
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": -26
+    },
+    {
+     "path": "lib/index.js",
+     "score": -26
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -27
+    },
+    {
+     "path": "scripts/build.sh",
+     "score": -30
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -31
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": -33
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -37
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -37
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -42
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -50
+    }
+   ],
+   "ranked": [
+    "docs/DESIGN.md",
+    "data/Users.CSV",
+    "docs/guide/intro.md",
+    "data/users_2024.csv",
+    "docs/guide/README.md",
+    "assets/logo_dark.png",
+    "index.js",
+    "index.html",
+    "cmd/main.go",
+    "go.mod",
+    "README.md",
+    "cmd/crush/main.go",
+    "lib/index.js",
+    "cmd/golden/main.go",
+    "scripts/build.sh",
+    "web/src/index.tsx",
+    "notes/café menu.md",
+    "internal/ui/model/ui.go",
+    "internal/config/load.go",
+    "internal/ui/model/Ui_test.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md"
+   ]
+  },
+  {
+   "query": "ci",
+   "fuzzy": [
+    {
+     "path": "cmd/main.go",
+     "score": 1
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -4
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -6
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -7
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": -10
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -10
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -12
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -16
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -18
+    },
+    {
+     "path": "src/Main.kt",
+     "score": -19
+    },
+    {
+     "path": "scripts/build.sh",
+     "score": -19
+    },
+    {
+     "path": "docs/DESIGN.md",
+     "score": -22
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -23
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -27
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -28
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": -30
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -31
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": -35
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -36
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -39
+    }
+   ],
+   "ranked": [
+    ".github/workflows/ci.yml",
+    "cmd/main.go",
+    "internal/ui/completions/item.go",
+    "cmd/golden/main.go",
+    "docs/guide/intro.md",
+    "cmd/crush/main.go",
+    "web/src/index.tsx",
+    "internal/config/load.go",
+    "internal/config/config.go",
+    "src/Main.kt",
+    "scripts/build.sh",
+    "docs/DESIGN.md",
+    "internal/config/Config_test.go",
+    "scripts/release-notes.sh",
+    "docs/guide/README.md",
+    "src/main/kotlin/App.kt",
+    "internal/ui/completions/completions.go",
+    "src/test/kotlin/MainTest.kt",
+    "web/src/styles/main.css",
+    "src/main/kotlin/MainActivity.kt"
+   ]
+  },
+  {
+   "query": "yml",
+   "fuzzy": [
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": 4
+    }
+   ],
+   "ranked": [
+    ".github/workflows/ci.yml"
+   ]
+  },
+  {
+   "query": "k",
+   "fuzzy": [
+    {
+     "path": "src/Main.kt",
+     "score": -5
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": -16
+    },
+    {
+     "path": "Makefile",
+     "score": -17
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": -21
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -25
+    },
+    {
+     "path": "package.json",
+     "score": -26
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -34
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -38
+    }
+   ],
+   "ranked": [
+    "src/Main.kt",
+    "src/main/kotlin/App.kt",
+    "Makefile",
+    "src/test/kotlin/MainTest.kt",
+    "src/main/kotlin/MainActivity.kt",
+    "package.json",
+    "assets/logo_dark.png",
+    ".github/workflows/ci.yml"
+   ]
+  },
+  {
+   "query": "kt",
+   "fuzzy": [
+    {
+     "path": "src/Main.kt",
+     "score": 1
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 0
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": -15
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -24
+    }
+   ],
+   "ranked": [
+    "src/Main.kt",
+    "src/test/kotlin/MainTest.kt",
+    "src/main/kotlin/App.kt",
+    "src/main/kotlin/MainActivity.kt"
+   ]
+  },
+  {
+   "query": "App",
+   "fuzzy": [
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 6
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -50
+    }
+   ],
+   "ranked": [
+    "src/main/kotlin/App.kt",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "app",
+   "fuzzy": [
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 6
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -50
+    }
+   ],
+   "ranked": [
+    "src/main/kotlin/App.kt",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "button",
+   "fuzzy": [
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": 587
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": 582
+    }
+   ],
+   "ranked": [
+    "web/src/components/Button.tsx",
+    "web/src/components/buttonGroup.tsx"
+   ]
+  },
+  {
+   "query": "Button",
+   "fuzzy": [
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": 587
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": 582
+    }
+   ],
+   "ranked": [
+    "web/src/components/Button.tsx",
+    "web/src/components/buttonGroup.tsx"
+   ]
+  },
+  {
+   "query": "ButtonGroup",
+   "fuzzy": [
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": 147622
+    }
+   ],
+   "ranked": [
+    "web/src/components/buttonGroup.tsx"
+   ]
+  },
+  {
+   "query": "bg",
+   "fuzzy": [
+    {
+     "path": "bar/foo.go",
+     "score": 22
+    },
+    {
+     "path": "FooBar.go",
+     "score": 18
+    },
+    {
+     "path": "fooBar.go",
+     "score": 18
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 17
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 17
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 17
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 17
+    },
+    {
+     "path": "foobar.go",
+     "score": -2
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -7
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -29
+    }
+   ],
+   "ranked": [
+    "bar/foo.go",
+    "FooBar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go",
+    "foobar.go",
+    "web/src/components/buttonGroup.tsx",
+    ".github/ISSUE_TEMPLATE/bug-report.md"
+   ]
+  },
+  {
+   "query": "users",
+   "fuzzy": [
+    {
+     "path": "data/Users.CSV",
+     "score": 196
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": 191
+    }
+   ],
+   "ranked": [
+    "data/Users.CSV",
+    "data/users_2024.csv"
+   ]
+  },
+  {
+   "query": "csv",
+   "fuzzy": [
+    {
+     "path": "data/Users.CSV",
+     "score": 14
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": 9
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": -24
+    }
+   ],
+   "ranked": [
+    "data/Users.CSV",
+    "data/users_2024.csv",
+    "src/Test/Foo.java"
+   ]
+  },
+  {
+   "query": "logo",
+   "fuzzy": [
+    {
+     "path": "assets/logo_dark.png",
+     "score": 54
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": 53
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -9
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -14
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -17
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -24
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -34
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -36
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -41
+    }
+   ],
+   "ranked": [
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "internal/ui/model/ui.go",
+    "internal/ui/model/Ui_test.go",
+    "internal/ui/completions/item.go",
+    "internal/ui/completions/completions.go",
+    "internal/config/load.go",
+    "internal/config/config.go",
+    "internal/config/Config_test.go"
+   ]
+  },
+  {
+   "query": "png",
+   "fuzzy": [
+    {
+     "path": "assets/logo_dark.png",
+     "score": 8
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": 7
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -23
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -26
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -30
+    }
+   ],
+   "ranked": [
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "internal/ui/completions/item.go",
+    "web/src/components/buttonGroup.tsx",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "PNG",
+   "fuzzy": [
+    {
+     "path": "assets/logo_dark.png",
+     "score": 8
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": 7
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -23
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -26
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -30
+    }
+   ],
+   "ranked": [
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "internal/ui/completions/item.go",
+    "web/src/components/buttonGroup.tsx",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "ju",
+   "fuzzy": [],
+   "ranked": []
+  },
+  {
+   "query": "z",
+   "fuzzy": [
+    {
+     "path": "x/y/z/w",
+     "score": -1
+    }
+   ],
+   "ranked": [
+    "x/y/z/w"
+   ]
+  },
+  {
+   "query": "w",
+   "fuzzy": [
+    {
+     "path": "x/y/z/w",
+     "score": -1
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -6
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -12
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -18
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": -18
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -23
+    }
+   ],
+   "ranked": [
+    "x/y/z/w",
+    "web/src/index.tsx",
+    "web/src/styles/main.css",
+    ".github/workflows/ci.yml",
+    "web/src/components/Button.tsx",
+    "web/src/components/buttonGroup.tsx"
+   ]
+  },
+  {
+   "query": "index",
+   "fuzzy": [
+    {
+     "path": "index.js",
+     "score": 207
+    },
+    {
+     "path": "index.html",
+     "score": 205
+    },
+    {
+     "path": "lib/index.js",
+     "score": 198
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": 193
+    }
+   ],
+   "ranked": [
+    "index.js",
+    "index.html",
+    "lib/index.js",
+    "web/src/index.tsx"
+   ]
+  },
+  {
+   "query": "idx",
+   "fuzzy": [
+    {
+     "path": "index.js",
+     "score": 5
+    },
+    {
+     "path": "index.html",
+     "score": 3
+    },
+    {
+     "path": "lib/index.js",
+     "score": -4
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -9
+    }
+   ],
+   "ranked": [
+    "index.js",
+    "index.html",
+    "lib/index.js",
+    "web/src/index.tsx"
+   ]
+  },
+  {
+   "query": "ind.js",
+   "fuzzy": [
+    {
+     "path": "index.js",
+     "score": 228
+    },
+    {
+     "path": "lib/index.js",
+     "score": 219
+    }
+   ],
+   "ranked": [
+    "index.js",
+    "lib/index.js"
+   ]
+  },
+  {
+   "query": "cafe",
+   "fuzzy": [
+    {
+     "path": "notes/café menu.md",
+     "score": 10
+    }
+   ],
+   "ranked": [
+    "notes/café menu.md"
+   ]
+  },
+  {
+   "query": "café",
+   "fuzzy": [
+    {
+     "path": "notes/café menu.md",
+     "score": 55
+    }
+   ],
+   "ranked": [
+    "notes/café menu.md"
+   ]
+  },
+  {
+   "query": "/",
+   "fuzzy": [
+    {
+     "path": "a/b",
+     "score": -7
+    },
+    {
+     "path": "x/y/z/w",
+     "score": -11
+    },
+    {
+     "path": "ab/c",
+     "score": -13
+    },
+    {
+     "path": "tmp/test",
+     "score": -22
+    },
+    {
+     "path": "test/test",
+     "score": -23
+    },
+    {
+     "path": "bar/foo.go",
+     "score": -24
+    },
+    {
+     "path": "foo/bar.go",
+     "score": -24
+    },
+    {
+     "path": "cmd/main.go",
+     "score": -25
+    },
+    {
+     "path": "src/Main.kt",
+     "score": -25
+    },
+    {
+     "path": "lib/index.js",
+     "score": -26
+    },
+    {
+     "path": "docs/DESIGN.md",
+     "score": -28
+    },
+    {
+     "path": "data/Users.CSV",
+     "score": -28
+    },
+    {
+     "path": "assets/icon.jpg",
+     "score": -29
+    },
+    {
+     "path": "notes/über.txt",
+     "score": -29
+    },
+    {
+     "path": "scripts/build.sh",
+     "score": -30
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": -31
+    },
+    {
+     "path": "internal/ui/ui.go",
+     "score": -31
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -31
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": -31
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -32
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -33
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": -33
+    },
+    {
+     "path": "notes/日本語.txt",
+     "score": -33
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": -33
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -34
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -34
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -34
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -35
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": -36
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -37
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -37
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -37
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": -37
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": -37
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -38
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -38
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -39
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -40
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": -41
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -42
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": -43
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -44
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -45
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -45
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -48
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -50
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -52
+    }
+   ],
+   "ranked": [
+    "a/b",
+    "x/y/z/w",
+    "ab/c",
+    "tmp/test",
+    "test/test",
+    "bar/foo.go",
+    "foo/bar.go",
+    "cmd/main.go",
+    "src/Main.kt",
+    "lib/index.js",
+    "docs/DESIGN.md",
+    "data/Users.CSV",
+    "assets/icon.jpg",
+    "notes/über.txt",
+    "scripts/build.sh",
+    "cmd/crush/main.go",
+    "internal/ui/ui.go",
+    "web/src/index.tsx",
+    "src/Test/Foo.java",
+    "cmd/golden/main.go",
+    "docs/guide/intro.md",
+    "data/users_2024.csv",
+    "notes/日本語.txt",
+    "notes/café menu.md",
+    "internal/fsext/ls.go",
+    "docs/guide/README.md",
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "src/main/kotlin/App.kt",
+    "internal/ui/model/ui.go",
+    "internal/config/load.go",
+    "web/src/styles/main.css",
+    "tests/unit/test_util.py",
+    "tests/unit/util_test.py",
+    ".github/workflows/ci.yml",
+    "scripts/release-notes.sh",
+    "internal/config/config.go",
+    "internal/fsext/fileutil.go",
+    "src/test/kotlin/MainTest.kt",
+    "internal/ui/model/Ui_test.go",
+    "web/src/components/Button.tsx",
+    "internal/config/Config_test.go",
+    "internal/ui/completions/item.go",
+    "src/main/kotlin/MainActivity.kt",
+    "web/src/components/buttonGroup.tsx",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "src/",
+   "fuzzy": [
+    {
+     "path": "src/Main.kt",
+     "score": 68
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": 62
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 57
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": 57
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 52
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": 51
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 48
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": 45
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": 40
+    }
+   ],
+   "ranked": [
+    "src/Main.kt",
+    "src/Test/Foo.java",
+    "src/main/kotlin/App.kt",
+    "web/src/index.tsx",
+    "src/test/kotlin/MainTest.kt",
+    "web/src/styles/main.css",
+    "src/main/kotlin/MainActivity.kt",
+    "web/src/components/Button.tsx",
+    "web/src/components/buttonGroup.tsx"
+   ]
+  },
+  {
+   "query": "t/t",
+   "fuzzy": [
+    {
+     "path": "tmp/test",
+     "score": 30
+    },
+    {
+     "path": "test/test",
+     "score": 29
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": 10
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": 10
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 1
+    },
+    {
+     "path": "notes/über.txt",
+     "score": -2
+    },
+    {
+     "path": "notes/日本語.txt",
+     "score": -6
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -15
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -17
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": -21
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -26
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -27
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -28
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -33
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -33
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": -34
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -36
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -38
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -43
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -45
+    }
+   ],
+   "ranked": [
+    "tmp/test",
+    "test/test",
+    "tests/unit/test_util.py",
+    "tests/unit/util_test.py",
+    "src/test/kotlin/MainTest.kt",
+    "notes/über.txt",
+    "notes/日本語.txt",
+    "internal/ui/model/Ui_test.go",
+    "internal/config/Config_test.go",
+    "web/src/components/Button.tsx",
+    "web/src/components/buttonGroup.tsx",
+    "internal/fsext/ls.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "internal/fsext/fileutil.go",
+    "assets/logo-light.PNG",
+    "src/main/kotlin/App.kt",
+    "scripts/release-notes.sh",
+    "internal/ui/completions/item.go",
+    "src/main/kotlin/MainActivity.kt",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "test/test",
+   "fuzzy": [
+    {
+     "path": "test/test",
+     "score": 16430
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 5472
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": 1836
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": 1836
+    }
+   ],
+   "ranked": [
+    "test/test",
+    "src/test/kotlin/MainTest.kt",
+    "tests/unit/test_util.py",
+    "tests/unit/util_test.py"
+   ]
+  },
+  {
+   "query": "mainkt",
+   "fuzzy": [
+    {
+     "path": "src/Main.kt",
+     "score": 220
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 204
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 74
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 65
+    }
+   ],
+   "ranked": [
+    "src/Main.kt",
+    "src/test/kotlin/MainTest.kt",
+    "src/main/kotlin/App.kt",
+    "src/main/kotlin/MainActivity.kt"
+   ]
+  },
+  {
+   "query": "go.mod",
+   "fuzzy": [
+    {
+     "path": "go.mod",
+     "score": 635
+    }
+   ],
+   "ranked": [
+    "go.mod"
+   ]
+  },
+  {
+   "query": "go.",
+   "fuzzy": [
+    {
+     "path": "go.mod",
+     "score": 27
+    },
+    {
+     "path": "go.sum",
+     "score": 27
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -5
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -6
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -6
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -18
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -26
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -27
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -28
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -35
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -37
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -42
+    }
+   ],
+   "ranked": [
+    "go.mod",
+    "go.sum",
+    "cmd/golden/main.go",
+    "docs/guide/intro.md",
+    ".github/workflows/ci.yml",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "web/src/components/buttonGroup.tsx",
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "internal/config/load.go",
+    "internal/config/config.go",
+    "internal/config/Config_test.go"
+   ]
+  },
+  {
+   "query": ".",
+   "fuzzy": [
+    {
+     "path": ".gitignore",
+     "score": 1
+    },
+    {
+     "path": "a.b",
+     "score": -7
+    },
+    {
+     "path": "x.js",
+     "score": -8
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -13
+    },
+    {
+     "path": "x.test.js",
+     "score": -13
+    },
+    {
+     "path": "go.mod",
+     "score": -15
+    },
+    {
+     "path": "go.sum",
+     "score": -15
+    },
+    {
+     "path": "main.go",
+     "score": -21
+    },
+    {
+     "path": "index.js",
+     "score": -22
+    },
+    {
+     "path": "README.md",
+     "score": -23
+    },
+    {
+     "path": "Test.java",
+     "score": -23
+    },
+    {
+     "path": "FooBar.go",
+     "score": -23
+    },
+    {
+     "path": "foobar.go",
+     "score": -23
+    },
+    {
+     "path": "fooBar.go",
+     "score": -23
+    },
+    {
+     "path": "foo_bar.go",
+     "score": -24
+    },
+    {
+     "path": "foo-bar.go",
+     "score": -24
+    },
+    {
+     "path": "foo.bar.go",
+     "score": -24
+    },
+    {
+     "path": "bar/foo.go",
+     "score": -24
+    },
+    {
+     "path": "foo/bar.go",
+     "score": -24
+    },
+    {
+     "path": "index.html",
+     "score": -24
+    },
+    {
+     "path": "cmd/main.go",
+     "score": -25
+    },
+    {
+     "path": "src/Main.kt",
+     "score": -25
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -25
+    },
+    {
+     "path": "package.json",
+     "score": -26
+    },
+    {
+     "path": "lib/index.js",
+     "score": -26
+    },
+    {
+     "path": "docs/DESIGN.md",
+     "score": -28
+    },
+    {
+     "path": "data/Users.CSV",
+     "score": -28
+    },
+    {
+     "path": "assets/icon.jpg",
+     "score": -29
+    },
+    {
+     "path": "notes/über.txt",
+     "score": -29
+    },
+    {
+     "path": "scripts/build.sh",
+     "score": -30
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": -31
+    },
+    {
+     "path": "internal/ui/ui.go",
+     "score": -31
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -31
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": -31
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -32
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -33
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": -33
+    },
+    {
+     "path": "notes/日本語.txt",
+     "score": -33
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": -33
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -34
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -34
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -34
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -35
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": -36
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -37
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -37
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -37
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": -37
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": -37
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -38
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -39
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -40
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": -41
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -42
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": -43
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -44
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -45
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": -45
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -48
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -52
+    }
+   ],
+   "ranked": [
+    ".gitignore",
+    "a.b",
+    "x.js",
+    ".github/workflows/ci.yml",
+    "x.test.js",
+    "go.mod",
+    "go.sum",
+    "main.go",
+    "index.js",
+    "README.md",
+    "Test.java",
+    "FooBar.go",
+    "foobar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "bar/foo.go",
+    "foo/bar.go",
+    "index.html",
+    "cmd/main.go",
+    "src/Main.kt",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "package.json",
+    "lib/index.js",
+    "docs/DESIGN.md",
+    "data/Users.CSV",
+    "assets/icon.jpg",
+    "notes/über.txt",
+    "scripts/build.sh",
+    "cmd/crush/main.go",
+    "internal/ui/ui.go",
+    "web/src/index.tsx",
+    "src/Test/Foo.java",
+    "cmd/golden/main.go",
+    "docs/guide/intro.md",
+    "data/users_2024.csv",
+    "notes/日本語.txt",
+    "notes/café menu.md",
+    "internal/fsext/ls.go",
+    "docs/guide/README.md",
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "src/main/kotlin/App.kt",
+    "internal/ui/model/ui.go",
+    "internal/config/load.go",
+    "web/src/styles/main.css",
+    "tests/unit/test_util.py",
+    "tests/unit/util_test.py",
+    "scripts/release-notes.sh",
+    "internal/config/config.go",
+    "internal/fsext/fileutil.go",
+    "src/test/kotlin/MainTest.kt",
+    "internal/ui/model/Ui_test.go",
+    "web/src/components/Button.tsx",
+    "internal/config/Config_test.go",
+    "internal/ui/completions/item.go",
+    "src/main/kotlin/MainActivity.kt",
+    "web/src/components/buttonGroup.tsx",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "..",
+   "fuzzy": [
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -12
+    },
+    {
+     "path": "x.test.js",
+     "score": -12
+    },
+    {
+     "path": "foo.bar.go",
+     "score": -23
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -24
+    }
+   ],
+   "ranked": [
+    ".github/workflows/ci.yml",
+    "x.test.js",
+    "foo.bar.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md"
+   ]
+  },
+  {
+   "query": "-",
+   "fuzzy": [
+    {
+     "path": "foo-bar.go",
+     "score": -24
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -35
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -38
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -50
+    }
+   ],
+   "ranked": [
+    "foo-bar.go",
+    "assets/logo-light.PNG",
+    "scripts/release-notes.sh",
+    ".github/ISSUE_TEMPLATE/bug-report.md"
+   ]
+  },
+  {
+   "query": "_",
+   "fuzzy": [
+    {
+     "path": "foo_bar.go",
+     "score": -24
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": -33
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -34
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": -37
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": -37
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -42
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -44
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -50
+    }
+   ],
+   "ranked": [
+    "foo_bar.go",
+    "data/users_2024.csv",
+    "assets/logo_dark.png",
+    "tests/unit/test_util.py",
+    "tests/unit/util_test.py",
+    "internal/ui/model/Ui_test.go",
+    "internal/config/Config_test.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md"
+   ]
+  },
+  {
+   "query": "main.go",
+   "fuzzy": [
+    {
+     "path": "main.go",
+     "score": 1850
+    },
+    {
+     "path": "cmd/main.go",
+     "score": 1841
+    },
+    {
+     "path": "cmd/crush/main.go",
+     "score": 1835
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": 1834
+    }
+   ],
+   "ranked": [
+    "main.go",
+    "cmd/main.go",
+    "cmd/crush/main.go",
+    "cmd/golden/main.go"
+   ]
+  },
+  {
+   "query": "src/main",
+   "fuzzy": [
+    {
+     "path": "src/Main.kt",
+     "score": 5492
+    },
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 5481
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 5472
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": 1831
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": 1830
+    }
+   ],
+   "ranked": [
+    "src/Main.kt",
+    "src/main/kotlin/App.kt",
+    "src/main/kotlin/MainActivity.kt",
+    "src/test/kotlin/MainTest.kt",
+    "web/src/styles/main.css"
+   ]
+  },
+  {
+   "query": "s/m/k",
+   "fuzzy": [
+    {
+     "path": "src/main/kotlin/App.kt",
+     "score": 53
+    },
+    {
+     "path": "src/main/kotlin/MainActivity.kt",
+     "score": 44
+    }
+   ],
+   "ranked": [
+    "src/main/kotlin/App.kt",
+    "src/main/kotlin/MainActivity.kt"
+   ]
+  },
+  {
+   "query": "zzzz",
+   "fuzzy": [],
+   "ranked": []
+  },
+  {
+   "query": "Foo",
+   "fuzzy": [
+    {
+     "path": "FooBar.go",
+     "score": 24
+    },
+    {
+     "path": "foobar.go",
+     "score": 24
+    },
+    {
+     "path": "fooBar.go",
+     "score": 24
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 23
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 23
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 23
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 23
+    },
+    {
+     "path": "bar/foo.go",
+     "score": 18
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": 11
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -35
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -37
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -42
+    }
+   ],
+   "ranked": [
+    "bar/foo.go",
+    "src/Test/Foo.java",
+    "FooBar.go",
+    "foobar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go",
+    "internal/config/load.go",
+    "internal/config/config.go",
+    "internal/config/Config_test.go"
+   ]
+  },
+  {
+   "query": "fb",
+   "fuzzy": [
+    {
+     "path": "FooBar.go",
+     "score": 23
+    },
+    {
+     "path": "fooBar.go",
+     "score": 23
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 22
+    },
+    {
+     "path": "foobar.go",
+     "score": 3
+    }
+   ],
+   "ranked": [
+    "FooBar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go",
+    "foobar.go"
+   ]
+  },
+  {
+   "query": "fB",
+   "fuzzy": [
+    {
+     "path": "FooBar.go",
+     "score": 23
+    },
+    {
+     "path": "fooBar.go",
+     "score": 23
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 22
+    },
+    {
+     "path": "foobar.go",
+     "score": 3
+    }
+   ],
+   "ranked": [
+    "FooBar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go",
+    "foobar.go"
+   ]
+  },
+  {
+   "query": "FB",
+   "fuzzy": [
+    {
+     "path": "FooBar.go",
+     "score": 23
+    },
+    {
+     "path": "fooBar.go",
+     "score": 23
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 22
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 22
+    },
+    {
+     "path": "foobar.go",
+     "score": 3
+    }
+   ],
+   "ranked": [
+    "FooBar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "foo/bar.go",
+    "foobar.go"
+   ]
+  },
+  {
+   "query": "ls",
+   "fuzzy": [
+    {
+     "path": "lib/index.js",
+     "score": 0
+    },
+    {
+     "path": "scripts/build.sh",
+     "score": -9
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -17
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -33
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -36
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": -36
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -37
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -39
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": -40
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -41
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -43
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -44
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -51
+    }
+   ],
+   "ranked": [
+    "internal/fsext/ls.go",
+    "lib/index.js",
+    "scripts/build.sh",
+    "scripts/release-notes.sh",
+    "web/src/styles/main.css",
+    "tests/unit/util_test.py",
+    ".github/workflows/ci.yml",
+    "internal/fsext/fileutil.go",
+    "src/test/kotlin/MainTest.kt",
+    "internal/ui/model/Ui_test.go",
+    "internal/config/Config_test.go",
+    "internal/ui/completions/item.go",
+    "internal/ui/completions/completions.go"
+   ]
+  },
+  {
+   "query": "fs",
+   "fuzzy": [
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -8
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -14
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -37
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -43
+    }
+   ],
+   "ranked": [
+    "internal/fsext/ls.go",
+    "internal/fsext/fileutil.go",
+    ".github/workflows/ci.yml",
+    "internal/config/Config_test.go"
+   ]
+  },
+  {
+   "query": "f",
+   "fuzzy": [
+    {
+     "path": "FooBar.go",
+     "score": 2
+    },
+    {
+     "path": "foobar.go",
+     "score": 2
+    },
+    {
+     "path": "fooBar.go",
+     "score": 2
+    },
+    {
+     "path": "foo_bar.go",
+     "score": 1
+    },
+    {
+     "path": "foo-bar.go",
+     "score": 1
+    },
+    {
+     "path": "foo.bar.go",
+     "score": 1
+    },
+    {
+     "path": "foo/bar.go",
+     "score": 1
+    },
+    {
+     "path": "bar/foo.go",
+     "score": -4
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": -11
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -14
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -20
+    },
+    {
+     "path": "Makefile",
+     "score": -22
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": -33
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -37
+    },
+    {
+     "path": ".github/workflows/ci.yml",
+     "score": -38
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -39
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -44
+    }
+   ],
+   "ranked": [
+    "FooBar.go",
+    "foobar.go",
+    "fooBar.go",
+    "foo_bar.go",
+    "foo-bar.go",
+    "foo.bar.go",
+    "bar/foo.go",
+    "src/Test/Foo.java",
+    "internal/fsext/fileutil.go",
+    "foo/bar.go",
+    "internal/fsext/ls.go",
+    "Makefile",
+    "notes/café menu.md",
+    "internal/config/load.go",
+    ".github/workflows/ci.yml",
+    "internal/config/config.go",
+    "internal/config/Config_test.go"
+   ]
+  },
+  {
+   "query": "e",
+   "fuzzy": [
+    {
+     "path": "test",
+     "score": -8
+    },
+    {
+     "path": "README.md",
+     "score": -13
+    },
+    {
+     "path": "test/test",
+     "score": -13
+    },
+    {
+     "path": "Test.java",
+     "score": -13
+    },
+    {
+     "path": "web/src/index.tsx",
+     "score": -21
+    },
+    {
+     "path": "Makefile",
+     "score": -22
+    },
+    {
+     "path": "tmp/test",
+     "score": -22
+    },
+    {
+     "path": "index.js",
+     "score": -22
+    },
+    {
+     "path": "x.test.js",
+     "score": -23
+    },
+    {
+     "path": ".gitignore",
+     "score": -24
+    },
+    {
+     "path": "index.html",
+     "score": -24
+    },
+    {
+     "path": "package.json",
+     "score": -26
+    },
+    {
+     "path": "lib/index.js",
+     "score": -26
+    },
+    {
+     "path": "web/src/styles/main.css",
+     "score": -27
+    },
+    {
+     "path": "tests/unit/test_util.py",
+     "score": -27
+    },
+    {
+     "path": "tests/unit/util_test.py",
+     "score": -27
+    },
+    {
+     "path": "docs/DESIGN.md",
+     "score": -28
+    },
+    {
+     "path": "data/Users.CSV",
+     "score": -28
+    },
+    {
+     "path": "assets/icon.jpg",
+     "score": -29
+    },
+    {
+     "path": "notes/über.txt",
+     "score": -29
+    },
+    {
+     "path": "internal/ui/ui.go",
+     "score": -31
+    },
+    {
+     "path": "src/Test/Foo.java",
+     "score": -31
+    },
+    {
+     "path": "cmd/golden/main.go",
+     "score": -32
+    },
+    {
+     "path": "docs/guide/intro.md",
+     "score": -33
+    },
+    {
+     "path": "web/src/components/Button.tsx",
+     "score": -33
+    },
+    {
+     "path": "data/users_2024.csv",
+     "score": -33
+    },
+    {
+     "path": "notes/日本語.txt",
+     "score": -33
+    },
+    {
+     "path": "notes/café menu.md",
+     "score": -33
+    },
+    {
+     "path": "internal/fsext/ls.go",
+     "score": -34
+    },
+    {
+     "path": "docs/guide/README.md",
+     "score": -34
+    },
+    {
+     "path": "assets/logo_dark.png",
+     "score": -34
+    },
+    {
+     "path": "assets/logo-light.PNG",
+     "score": -35
+    },
+    {
+     "path": "internal/ui/model/ui.go",
+     "score": -37
+    },
+    {
+     "path": "internal/config/load.go",
+     "score": -37
+    },
+    {
+     "path": "web/src/components/buttonGroup.tsx",
+     "score": -38
+    },
+    {
+     "path": "scripts/release-notes.sh",
+     "score": -38
+    },
+    {
+     "path": "internal/config/config.go",
+     "score": -39
+    },
+    {
+     "path": "internal/fsext/fileutil.go",
+     "score": -40
+    },
+    {
+     "path": "src/test/kotlin/MainTest.kt",
+     "score": -41
+    },
+    {
+     "path": "internal/ui/model/Ui_test.go",
+     "score": -42
+    },
+    {
+     "path": "internal/config/Config_test.go",
+     "score": -44
+    },
+    {
+     "path": "internal/ui/completions/item.go",
+     "score": -45
+    },
+    {
+     "path": ".github/ISSUE_TEMPLATE/bug-report.md",
+     "score": -50
+    },
+    {
+     "path": "internal/ui/completions/completions.go",
+     "score": -52
+    }
+   ],
+   "ranked": [
+    "test",
+    "README.md",
+    "test/test",
+    "Test.java",
+    "web/src/index.tsx",
+    "Makefile",
+    "tmp/test",
+    "index.js",
+    "x.test.js",
+    ".gitignore",
+    "index.html",
+    "package.json",
+    "lib/index.js",
+    "web/src/styles/main.css",
+    "tests/unit/test_util.py",
+    "tests/unit/util_test.py",
+    "docs/DESIGN.md",
+    "data/Users.CSV",
+    "assets/icon.jpg",
+    "notes/über.txt",
+    "internal/ui/ui.go",
+    "src/Test/Foo.java",
+    "cmd/golden/main.go",
+    "docs/guide/intro.md",
+    "web/src/components/Button.tsx",
+    "data/users_2024.csv",
+    "notes/日本語.txt",
+    "notes/café menu.md",
+    "internal/fsext/ls.go",
+    "docs/guide/README.md",
+    "assets/logo_dark.png",
+    "assets/logo-light.PNG",
+    "internal/ui/model/ui.go",
+    "internal/config/load.go",
+    "web/src/components/buttonGroup.tsx",
+    "scripts/release-notes.sh",
+    "internal/config/config.go",
+    "internal/fsext/fileutil.go",
+    "src/test/kotlin/MainTest.kt",
+    "internal/ui/model/Ui_test.go",
+    "internal/config/Config_test.go",
+    "internal/ui/completions/item.go",
+    ".github/ISSUE_TEMPLATE/bug-report.md",
+    "internal/ui/completions/completions.go"
+   ]
+  }
+ ]
+}

@@ -13,7 +13,7 @@ import java.io.IOException
 
 /** An attachment of an outbox prompt; its bytes live in the store under [blob]. */
 @Serializable
-public data class OutboxAttachment(val name: String, val mimeType: String, val blob: String, val size: Int)
+public data class OutboxAttachment(val name: String, val mimeType: String, val blob: String, val size: Int, val path: String? = null)
 
 /**
  * A prompt that has not been accepted by the server yet. [id] doubles as the run id of the send, so a retry after a lost

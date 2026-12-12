@@ -50,7 +50,7 @@ public class FileOutboxStore(
             val refs = attachments.map { a ->
                 val blob = UUID.randomUUID().toString()
                 File(blobs, blob).writeBytes(a.bytes)
-                OutboxAttachment(a.name, a.mimeType, blob, a.bytes.size)
+                OutboxAttachment(a.name, a.mimeType, blob, a.bytes.size, a.path)
             }
             val item = OutboxItem(id, connectionId, workspace, sessionId, prompt, refs, hidden, clock())
             // the same id twice (a retried send) is one item
@@ -91,7 +91,7 @@ public class FileOutboxStore(
         item.attachments.mapIndexed { i, a ->
             val f = File(blobs, a.blob)
             if (!f.isFile) throw AttachmentMissingException("Attachment ${a.name} is no longer stored")
-            PendingAttachment(i + 1L, a.name, a.mimeType, f.readBytes())
+            PendingAttachment(i + 1L, a.name, a.mimeType, f.readBytes(), a.path)
         }
     }
 }

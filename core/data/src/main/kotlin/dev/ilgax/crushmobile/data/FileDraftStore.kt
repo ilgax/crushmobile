@@ -32,7 +32,7 @@ public class FileDraftStore(private val dir: File, private val blobDir: File) : 
                 val d = CrushJson.decodeFromString(DraftFile.serializer(), f.readText())
                 val atts = d.attachments.mapIndexedNotNull { i, a ->
                     val b = File(blobDir, a.blob)
-                    if (b.isFile) PendingAttachment(i + 1L, a.name, a.mimeType, b.readBytes()) else null
+                    if (b.isFile) PendingAttachment(i + 1L, a.name, a.mimeType, b.readBytes(), a.path) else null
                 }
                 Draft(d.text, atts).takeUnless { it.isEmpty }
             } catch (_: Exception) {
@@ -51,7 +51,7 @@ public class FileDraftStore(private val dir: File, private val blobDir: File) : 
                     val blob = p + sha256Hex(a.bytes)
                     val f = File(blobDir, blob)
                     if (!f.isFile) atomicWrite(f, a.bytes)
-                    DraftAttachment(a.name, a.mimeType, blob)
+                    DraftAttachment(a.name, a.mimeType, blob, a.path)
                 }
                 atomicWrite(file(key), CrushJson.encodeToString(DraftFile.serializer(), DraftFile(draft.text, refs)).toByteArray())
                 val keep = refs.map { it.blob }.toSet()

@@ -368,6 +368,9 @@ public class ServerConnection(
         }, commandFiles = { ws ->
             val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
             SshCommandFileSource(launcher, socket) { ws.workspace.value?.dataDir to ws.path }
+        }, mentionFiles = { ws ->
+            val launcher = CrushServerLauncher(transport, profile.socketPath, profile.crushCommand, deps.serverEnv)
+            SshMentionFileSource(transport, launcher, socket) { ws.path }
         }, offline = OfflineBinding(profile.id, deps.outbox, deps.drafts, deps.snapshots, deps.seen), busyPromptMode = deps.busyPromptMode, terminals = terminals)
         // Subscribe to events before the stream attaches: the flow has no replay.
         session.start()

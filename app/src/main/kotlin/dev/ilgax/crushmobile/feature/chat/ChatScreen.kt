@@ -89,6 +89,9 @@ fun ChatScreen(
     // Landing state (no session yet): the TUI's model pick writes only the global large model (`saveModelPick` with no session id).
     var pickingModel by remember { mutableStateOf(false) }
     val slash = rememberSlashHost(chat, workspace, state, modes, config, choices, onNewSession, onSessionSettings, { pickingModel = true }, onInitialize, toast)
+    val mentions = remember(chat, workspace) {
+        if (workspace.canMention) MentionHost(list = workspace::listMentionFiles, pick = chat::mention) else null
+    }
     val defaultMode = remember(config) { dev.ilgax.crushmobile.domain.workspace.DefaultMode.of(config) }
     val showTimestamps = remember(config) { dev.ilgax.crushmobile.domain.chat.ReplyTimestamps.enabled(config) }
     val agentError by workspace.agentError.collectAsStateWithLifecycle()
@@ -152,6 +155,7 @@ fun ChatScreen(
             onSend = chat::send, onStop = chat::stopOrClear, onClearQueue = chat::clearQueue, onWarn = chat::reportWarning,
             loadHistory = chat::history,
             modes = modes, onMode = chat::switchMode, slash = slash, defaultMode = defaultMode,
+            mentions = mentions,
             onSetDefaultMode = { a ->
                 scope.launch { toast(try { workspace.setDefaultMode(a) } catch (e: java.io.IOException) { e.message ?: "Could not save the default mode" }) }
             },

@@ -54,4 +54,4 @@ public class SessionDrafts(private val store: DraftStore, private val key: Draft
 public class DraftFile(public val text: String, public val attachments: List<DraftAttachment> = emptyList())
 
 @kotlinx.serialization.Serializable
-public class DraftAttachment(public val name: String, public val mimeType: String, public val blob: String)
+public class DraftAttachment(public val name: String, public val mimeType: String, public val blob: String, public val path: String? = null)
